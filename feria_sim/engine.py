@@ -12,7 +12,7 @@ import os
 import random
 import collections
 
-from . import lore_data as LD
+from . import gm as GM, lore_data as LD
 
 PMIN, PMAX = 0.30, 6.0          # межі ціни відносно базової
 COVER_MONTHS = 1.5               # цільовий запас у місяцях попиту
@@ -206,14 +206,17 @@ class Sim:
         self.states = w["states"]
         self.provinces = w.setdefault("provinces", {})
         self.edges = w["edges"]
-        from . import geography as GT, routes as RT
+        from . import geography as GT, gm as GM, routes as RT
+        # Спочатку міграція провінцій, бо географія й GM-нотатки посилаються на них.
+        self._ensure_provinces()
         self.geography = GT.ensure_geography(w)
+        # Перше застосування готує gm_edge для вагового графа магістралей.
+        GM.apply_edits(self)
         self.routes_by_id = RT.ensure_highways(self)
         cars = w.get("caravans")
         raw_cars = cars if isinstance(cars, list) else []
         self.caravans = [c for c in (_normalize_caravan(x, self.goods, self.markets) for x in raw_cars) if c is not None]
         w["caravans"] = self.caravans
-        self._ensure_provinces()
         # Нормалізація недовірених/старих даних: жоден товар чи значення не має
         # вибити симуляцію (KeyError / NaN / inf).
         goods = self.goods
@@ -307,6 +310,9 @@ class Sim:
             m["capital"] = _finite(m.get("capital"), seed_market_capital(_finite(cb.get("pop"), 0.0)))
         self.market_state = {}
         self.refresh_ownership()
+        # Фінальне застосування після нормалізації ринків і реєстру маршрутів.
+        from . import gm as GM
+        GM.apply_edits(self)
         self._mods_dirty = True
         from . import politics as PO
         PO.war_pairs(self)
@@ -675,6 +681,7 @@ class Sim:
                 continue
             ma, mb = self.markets[e["a"]], self.markets[e["b"]]
             sa, sb = self.market_state[e["a"]], self.market_state[e["b"]]
+            condition = GM.effective_edge(self, ei)[0]
             tmult = self.mm("edge", ei, "trade") * self.mm("market", e["a"], "trade") * self.mm("market", e["b"], "trade")
             if e["sea"]:
                 tmult *= self.mm("edge", ei, "piracy")
@@ -708,7 +715,7 @@ class Sim:
                             bulk *= LD.BULKY_TAGS.get(tg, 1.0)
                         bulk = clamp(bulk, 0.1, 3.0)
                         dist = max(0.0, _finite(e.get("dist"), 0.0))
-                        cost = math.sqrt(max(gd["value"], 0.5)) * rate * (dist / 100.0) * bulk * seaf
+                        cost = math.sqrt(max(gd["value"], 0.5)) * rate * (dist / 100.0) * bulk * seaf / condition
                         margin = pd * (1 - eff_tariff) - ps - cost
                         if margin <= 0:
                             continue
@@ -764,7 +771,8 @@ class Sim:
         loss = 0.01 + (0.02 if "food" in tags else 0.0) * (dist / 300.0)
         if sea:
             loss += 0.015
-        return clamp(loss * self._caravan_hazard(ei, sea), 0.0, 0.8)
+        condition = GM.effective_edge(self, ei)[0]
+        return clamp(loss * self._caravan_hazard(ei, sea) / condition, 0.0, 0.8)
 
     def _drop_caravan(self, caravan):
         self.caravans = [c for c in self.caravans if c is not caravan]
@@ -900,6 +908,8 @@ class Sim:
             if any(_as_int(c.get("route_id"), 0) == rid for c in self.caravans):
                 continue
             dist = max(0.0, _finite(route.get("dist"), 0.0))
+            route_condition = min([GM.effective_edge(self, _as_int(ei, -1))[0]
+                                   for ei in legs if 0 <= _as_int(ei, -1) < len(self.edges)] or [1.0])
             seaf = 0.6 if route.get("sea") else 1.0
             for a_mid, b_mid in ((mids[0], mids[-1]), (mids[-1], mids[0])):
                 if a_mid not in self.markets or b_mid not in self.markets:
@@ -922,7 +932,7 @@ class Sim:
                     for tg in gd.get("tags", ()):
                         bulk *= LD.BULKY_TAGS.get(tg, 1.0)
                     bulk = clamp(bulk, 0.1, 3.0)
-                    cost = math.sqrt(max(_finite(gd.get("value"), 0.5), 0.5)) * rate * (dist / 100.0) * bulk * seaf
+                    cost = math.sqrt(max(_finite(gd.get("value"), 0.5), 0.5)) * rate * (dist / 100.0) * bulk * seaf / route_condition
                     margin = pd * (1.0 - tariff) - ps - cost
                     if margin <= 0.1:
                         continue
@@ -1077,9 +1087,12 @@ class Sim:
                     for g in cheapest:
                         cv = max(self.goods[g]["cover"].get("military", 1.0), 1e-6)
                         want[g] = want.get(g, 0.0) + share / cv
-        # переносимо want_now → want (EMA)
+        # переносимо want_now → want (EMA); GM-попит додається один раз і не накопичується.
         for m in self.markets.values():
             wn = m.pop("want_now", {})
+            for g, bias in (m.get("gm_want") or {}).items():
+                if g in self.goods:
+                    wn[g] = wn.get(g, 0.0) + bias
             wk = m.setdefault("want", {})
             for g in set(wn) | set(wk):
                 wk[g] = 0.6 * wk.get(g, 0.0) + 0.4 * wn.get(g, 0.0) if g in wn else 0.9 * wk[g]

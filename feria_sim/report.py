@@ -587,7 +587,8 @@ def write_misc(sim, vault, hdr, used=None):
     _w(os.path.join(vault, "Похід на Кірос.md"), "\n".join(L) + "\n", vault=vault, used=used)
     n = (3 + write_quests(sim, vault, hdr, used=used) +
          write_route_notes(sim, vault, hdr, used=used) +
-         write_npc_notes(sim, vault, hdr, used=used))
+         write_npc_notes(sim, vault, hdr, used=used) +
+         write_gm_notes(sim, vault, hdr, used=used))
     _w(os.path.join(vault, "Правила симуляції.md"), rules_text(sim, hdr), vault=vault, used=used)
     return n + 1
 
@@ -667,6 +668,31 @@ def write_route_notes(sim, vault, hdr, used=None):
                      f"{rt.get('danger_score')} ({md_escape(rt.get('danger_level'))}) | "
                      f"{len(rt.get('encounters') or [])} |")
     _w(os.path.join(vault, "Маршрути та небезпека.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    return 1
+
+
+def write_gm_notes(sim, vault, hdr, used=None):
+    """Експорт булавок і нотаток майстра гри; текст не інтерпретується як HTML."""
+    edits = (getattr(sim, "w", {}) or {}).get("gm_edits") or {}
+    notes = [n for n in (edits.get("notes") or []) if isinstance(n, dict)]
+    L = [hdr, "# GM-нотатки\n\nБулавки, додані майстром гри поверх карти й ринків.\n"]
+    if not notes:
+        L.append("- Нотаток немає.")
+    for n in notes:
+        links = []
+        mid = n.get("market")
+        bid = n.get("burg")
+        pid = n.get("province")
+        if mid in sim.markets:
+            links.append("ринок " + md_escape(sim.markets[mid].get("uk", str(mid))))
+        if bid in sim.burgs:
+            links.append("місто " + md_escape(sim.burgs[bid].get("uk", str(bid))))
+        if pid in sim.provinces:
+            links.append("провінція " + md_escape(sim.provinces[pid].get("uk", str(pid))))
+        place = "; ".join(links) or f"координати {_num(n.get('x')):.0f}, {_num(n.get('y')):.0f}"
+        L.append(f"- **[{md_escape(n.get('color', 'brass'))}] {md_escape(n.get('title', 'Нотатка'))}** — {place}: "
+                 f"{md_escape(n.get('text', ''))}")
+    _w(os.path.join(vault, "GM-нотатки.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 

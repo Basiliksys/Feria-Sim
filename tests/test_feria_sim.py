@@ -19,7 +19,7 @@ import urllib.request
 import zlib
 from unittest import mock
 
-from feria_sim import cli, dnd_tools as DT, engine as E, events as EV, geography as GEO, importer as IM, lore_data as LD, politics as PO, report as RP, routes as RT, web, worldgen as WG
+from feria_sim import cli, dnd_tools as DT, engine as E, events as EV, geography as GEO, gm as GM, importer as IM, lore_data as LD, politics as PO, report as RP, routes as RT, web, worldgen as WG
 
 
 def _sample_vanilla_map_lines(with_svg=True):
@@ -1073,6 +1073,10 @@ class TestFeriaSim(unittest.TestCase):
         for attr in handlers:
             for expr in re.findall(r'\$\{([^}]*)\}', attr):
                 self.assertTrue(expr.startswith("jsArg(") and expr.endswith(")"), attr)
+        self.assertIn("function renderGmEditor", html)
+        self.assertIn('<option value="gm">GM-нотатки й правки</option>', html)
+        self.assertIn('onclick="fillGmNote(${jsArg(n.id)})"', html)
+        self.assertIn('onclick="gmDeleteById(\'route\',${jsArg(r.id)})"', html)
         self.assertIn("D&D", html)
         self.assertIn("/api/map_geo", html)
 
@@ -1273,6 +1277,149 @@ class TestFeriaSim(unittest.TestCase):
             self.assertIn("specialty_rate", keys)
             self.assertIn("geography_enabled", keys)
             self.assertIn("special_goods_enabled", keys)
+
+    def test_gm_edits_apply_and_persist(self):
+        """Правки застосовуються до runtime і переживають save/load."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, _, _, sim = _build_calibrated_test_world(td, seed=31)
+            mid = next(iter(sim.markets))
+            gid = next(iter(sim.goods))
+            ei = 0
+            base_route = sim.w["trade_routes"][0]
+            a, b = base_route["markets"][0], base_route["markets"][-1]
+
+            plans = [
+                dict(kind="note", action="upsert", payload=dict(
+                    id="n1", note=dict(x=123.5, y=88, title="База", text="Запасний фураж",
+                                       color="brass", market=mid, burg=None, province=None))),
+                dict(kind="market", action="upsert", payload=dict(market=mid, good=gid, want=4.0)),
+                dict(kind="edge", action="upsert", payload=dict(edge=ei, condition=0.75, cap_mult=1.2)),
+                dict(kind="route", action="upsert", payload=dict(name="Тестова магістраль", **{"from": a, "to": b})),
+            ]
+            for plan in plans:
+                checked = GM.validate_edit(sim, plan["kind"], plan["action"], plan["payload"])
+                self.assertTrue(GM.commit_edit(sim, checked))
+
+            edits = sim.w["gm_edits"]
+            self.assertEqual(edits["notes"][0]["title"], "База")
+            self.assertEqual(sim.gm_want[mid][gid], 4.0)
+            self.assertEqual(sim.gm_edge[ei]["condition"], 0.75)
+            custom = [r for r in sim.w["trade_routes"] if r["id"] >= 1000]
+            self.assertEqual(len(custom), 1)
+            self.assertGreaterEqual(custom[0]["id"], 1000)
+            self.assertIn(custom[0]["id"], sim.routes_by_id)
+            self.assertTrue(RT._valid_route(dict(custom[0]), sim))
+            self.assertEqual(len(custom[0]["edges"]) + 1, len(custom[0]["markets"]))
+
+            sim.tick(events=False)
+            for m in sim.markets.values():
+                self.assertTrue(all(math.isfinite(v) and v >= 0.0 for v in m["stock"].values()))
+
+            E.save_world(sim.w, wpath)
+            loaded = E.Sim(E.load_world(wpath), seed=31)
+            self.assertEqual(loaded.w["gm_edits"]["notes"][0]["id"], "n1")
+            self.assertEqual(loaded.gm_want[mid][gid], 4.0)
+            self.assertEqual(loaded.gm_edge[ei]["cap_mult"], 1.2)
+            self.assertTrue(any(r["id"] >= 1000 for r in loaded.w["trade_routes"]))
+            self.assertEqual(len(DT.travel_route(sim, a, b).get("encounters") or []), 3)
+
+    def test_gm_validation_rejects_unsafe_payloads(self):
+        """Клієнт не може підсунути невалідні ID, NaN або розірваний маршрут."""
+        with tempfile.TemporaryDirectory() as td:
+            _, _, _, _, sim = _build_calibrated_test_world(td, seed=32)
+            mid = next(iter(sim.markets))
+            gid = next(iter(sim.goods))
+            before = json.dumps(sim.w["gm_edits"], sort_keys=True)
+            bad = [
+                ("nope", "upsert", {}),
+                ("note", "nope", {}),
+                ("note", "upsert", dict(id="x", note=dict(x=float("nan"), y=1))),
+                ("note", "upsert", dict(id="x", note=dict(x=1, y=1, market=999999))),
+                ("market", "upsert", dict(market=999999, good=gid, want=1)),
+                ("market", "upsert", dict(market=mid, good=999999, want=1)),
+                ("market", "upsert", dict(market=mid, good=gid, want=float("nan"))),
+                ("edge", "upsert", dict(edge=len(sim.edges) + 5, condition=0.5)),
+                ("edge", "delete", dict(edge=0)),
+                ("route", "upsert", dict(id=999, **{"from": mid, "to": mid})),
+                ("route", "delete", dict(id=1000)),
+            ]
+            for kind, action, payload in bad:
+                with self.assertRaises(ValueError, msg=f"{kind}/{action}: {payload}"):
+                    GM.validate_edit(sim, kind, action, payload)
+            self.assertEqual(json.dumps(sim.w["gm_edits"], sort_keys=True), before)
+
+    def test_gm_web_api_undo_and_no_op_identity(self):
+        """HTTP-правки зберігаються, скасовуються й не створюютьundo на помилці."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, jpath, _, sim = _build_calibrated_test_world(td, seed=33)
+            app = web.AppState(wpath, jpath)
+            app.overrides_file = os.path.join(td, "overrides.json")
+            undo0, _ = app._undo_info()
+            bad = app.gm_edit("market", "upsert", dict(market=next(iter(sim.markets)),
+                                                       good=next(iter(sim.goods)), want=float("nan")))
+            self.assertIn("error", bad)
+            self.assertEqual(app._undo_info()[0], undo0)
+
+            ok = app.gm_edit("note", "upsert", dict(id="n1", note=dict(
+                x=100, y=100, title="ГМ", text="Правка", color="oxblood")))
+            self.assertTrue(ok["ok"])
+            self.assertEqual(undo0 + 1, app._undo_info()[0])
+            self.assertEqual(ok["gm_edits"]["notes"][0]["title"], "ГМ")
+
+            srv = web.ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(app))
+            thread = threading.Thread(target=srv.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f"http://127.0.0.1:{srv.server_port}"
+                with urllib.request.urlopen(base + "/api/gm_edits", timeout=5) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(data["ok"])
+                self.assertEqual(data["gm_edits"]["notes"][0]["id"], "n1")
+                req = urllib.request.Request(
+                    base + "/api/gm_edit",
+                    data=json.dumps({"kind": "note", "action": "delete", "id": "n1"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    deleted = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(deleted["ok"])
+                self.assertEqual(deleted["gm_edits"]["notes"], [])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+            self.assertTrue(app.undo()["ok"])
+            self.assertEqual(app.sim.w["gm_edits"]["notes"][0]["id"], "n1")
+
+    def test_gm_no_edits_leave_simulation_identical(self):
+        """Порожній блок правок не впливає на детермінований результат."""
+        with tempfile.TemporaryDirectory() as td:
+            _, _, _, _, a = _build_calibrated_test_world(td, seed=34)
+            _, _, _, _, b = _build_calibrated_test_world(td, seed=34)
+            self.assertEqual(a.w["gm_edits"], b.w["gm_edits"])
+            for _ in range(3):
+                a.tick(events=False)
+                b.tick(events=False)
+            for mid in a.markets:
+                self.assertEqual(a.markets[mid]["price"], b.markets[mid]["price"])
+                self.assertEqual(a.markets[mid]["stock"], b.markets[mid]["stock"])
+
+    def test_gm_edge_condition_changes_cost_loss_and_graph(self):
+        """Стан і пропускна здатність ребра впливають на торгівлю й каравани."""
+        with tempfile.TemporaryDirectory() as td:
+            _, _, _, _, sim = _build_calibrated_test_world(td, seed=35)
+            ei = 0
+            good = next(iter(sim.goods.values()))
+            sea = bool(sim.edges[ei].get("sea"))
+            base_loss = sim._caravan_loss(ei, good, sea)
+            base_w = next(w for x, idx, w, _d, _s in RT.market_graph(sim)[sim.edges[ei]["a"]]
+                          if idx == ei)
+            plan = GM.validate_edit(sim, "edge", "upsert",
+                                    dict(edge=ei, condition=0.2, cap_mult=2.0))
+            GM.commit_edit(sim, plan)
+            self.assertEqual(GM.effective_edge(sim, ei), (0.2, 2.0))
+            self.assertGreater(sim._caravan_loss(ei, good, sea), base_loss)
+            new_w = next(w for x, idx, w, _d, _s in RT.market_graph(sim)[sim.edges[ei]["a"]]
+                         if idx == ei)
+            self.assertLess(new_w, base_w)
 
 
 if __name__ == "__main__":

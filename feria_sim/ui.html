@@ -143,6 +143,7 @@
               <option value="trade">Торгові потоки</option>
               <option value="caravans">Каравани й магістралі</option>
               <option value="geography">Географія й спецтовари</option>
+              <option value="gm">GM-нотатки й правки</option>
               <option value="scarcity">Дефіцит ринків</option>
               <option value="stability">Стабільність</option>
               <option value="wealth">Багатство</option>
@@ -151,6 +152,7 @@
             <label><input type="checkbox" id="chk-provs" onchange="drawMap()"> Провінції</label>
             <label><input type="checkbox" id="chk-routes" checked onchange="drawMap()"> Шляхи</label>
             <label><input type="checkbox" id="chk-labels" checked onchange="drawMap()"> Назви</label>
+            <button onclick="openGmMapMode()" title="Відкрити редактор і увімкнути шар правок">✎ Режим правки</button>
             <button onclick="resetView()">Скинути зум</button>
           </span>
         </h3>
@@ -415,6 +417,65 @@
       </div>
     </div>
     <div class="card" style="margin-top:14px">
+      <h3>Редактор карти
+        <span class="map-mode-bar" style="font-weight:400">
+          <button onclick="openGmMapMode()">✎ Показати на карті</button>
+          <button onclick="renderGmEditor()">↻ Перечитати</button>
+        </span>
+      </h3>
+      <p class="ledger-note">Правки лежать у сейві й скасовуються кнопкою «Крок назад». Порожній редактор не змінює симуляцію.</p>
+      <div class="grid g3">
+        <div>
+          <h4 style="margin:0 0 6px;color:var(--accent)">Нотатка / булавка</h4>
+          <div class="row">
+            <label style="flex:1">ID <input id="gm-note-id" style="width:100%" placeholder="n1 (порожнє — нове)"></label>
+            <label style="flex:1">Колір <select id="gm-note-color" style="width:100%">
+              <option value="brass">Латунь</option><option value="oxblood">Оксблад</option>
+              <option value="verdigris">Вердигрис</option><option value="parchment">Пергамент</option>
+              <option value="slate">Сланець</option>
+            </select></label>
+          </div>
+          <div class="row"><input id="gm-note-title" style="width:100%" placeholder="Назва нотатки" maxlength="120"></div>
+          <div class="row"><textarea id="gm-note-text" rows="3" style="width:100%" placeholder="Текст для майстра гри" maxlength="2000"></textarea></div>
+          <div class="row">
+            <label style="flex:1">X <input id="gm-note-x" type="number" step="1" style="width:100%"></label>
+            <label style="flex:1">Y <input id="gm-note-y" type="number" step="1" style="width:100%"></label>
+          </div>
+          <div class="row"><select id="gm-note-market" style="width:100%"></select><select id="gm-note-burg" style="width:100%"></select><select id="gm-note-province" style="width:100%"></select></div>
+          <div class="action-bar"><button class="primary" onclick="gmSave('note')">Зберегти</button><button onclick="gmDelete('note')">Видалити</button></div>
+          <div id="gm-note-list" class="scroll" style="max-height:170px;margin-top:8px"></div>
+        </div>
+        <div>
+          <h4 style="margin:0 0 6px;color:var(--accent)">Попит ринку</h4>
+          <div class="row"><select id="gm-market" style="width:100%"></select><select id="gm-good" style="width:100%"></select></div>
+          <div class="row">
+            <label style="flex:1">Додатковий попит <input id="gm-want" type="number" min="0" max="100" step="0.1" style="width:100%" placeholder="0..100"></label>
+            <button class="primary" onclick="gmSave('market')">Зберегти</button>
+            <button onclick="gmDelete('market')">Видалити</button>
+          </div>
+          <div id="gm-market-list" class="scroll" style="max-height:150px"></div>
+          <div class="section-rule"></div>
+          <h4 style="margin:0 0 6px;color:var(--accent)">Стан ребра</h4>
+          <div class="row"><select id="gm-edge" style="width:100%"></select></div>
+          <div class="row">
+            <label style="flex:1">Стан <input id="gm-condition" type="number" min="0.2" max="1" step="0.05" value="1" style="width:100%"></label>
+            <label style="flex:1">Пропускна <input id="gm-capmult" type="number" min="0.2" max="3" step="0.1" value="1" style="width:100%"></label>
+          </div>
+          <div class="action-bar"><button class="primary" onclick="gmSave('edge')">Зберегти</button><button onclick="gmDelete('edge')">Видалити</button></div>
+          <div id="gm-edge-list" class="scroll" style="max-height:150px;margin-top:8px"></div>
+        </div>
+        <div>
+          <h4 style="margin:0 0 6px;color:var(--accent)">Кастомна магістраль</h4>
+          <div class="row"><select id="gm-route-id" style="width:100%"></select></div>
+          <div class="row"><select id="gm-route-from" style="width:100%"></select><span>→</span><select id="gm-route-to" style="width:100%"></select></div>
+          <div class="row"><input id="gm-route-name" style="width:100%" placeholder="Назва (необов'язково)" maxlength="120"></div>
+          <p class="ledger-note">Шлях між ринками сервер рахує сам за наявними ребрами карти. Вручну ребра вказувати не потрібно.</p>
+          <div class="action-bar"><button class="primary" onclick="gmSave('route')">Зберегти</button><button onclick="gmDelete('route')">Видалити</button></div>
+          <div id="gm-route-list" class="scroll" style="max-height:300px;margin-top:8px"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
       <h3>Налаштування симуляції
         <span class="map-mode-bar" style="font-weight:400">
           <button onclick="loadConfig()">↻ Перечитати</button>
@@ -550,7 +611,7 @@ function showTab(name, btn) {
   if (name === 'economy') { loadGoods(); }
   if (name === 'dnd') { initDndTab(); }
   if (name === 'politics') { loadGuilds(); }
-  if (name === 'gm') { loadJournal(); loadConfig(); }
+  if (name === 'gm') { loadJournal(); loadConfig(); renderGmEditor(); }
   if (name === 'overview') { setTimeout(drawMap, 20); }
 }
 
@@ -630,7 +691,7 @@ async function refresh() {
   populateSelects(mapChanged);
   updatePeaceSelect();
   loadJournal();
-  if (document.getElementById('tab-gm').classList.contains('active')) loadConfig();
+  if (document.getElementById('tab-gm').classList.contains('active')) { loadConfig(); renderGmEditor(); }
   drawMap();
   return DATA;
 }
@@ -703,7 +764,7 @@ function _stateHeatColor(s, warStates, epiStates, maxGdp, mode) {
     if (epiStates.has(s.id)) return rgba(MAP_COLORS.brass, 0.78);
     return rgba(MAP_COLORS.slate, 0.45);
   }
-  if (mode === 'loyalty' || mode === 'trade' || mode === 'scarcity' || mode === 'caravans' || mode === 'geography') return rgba(MAP_COLORS.slate, 0.30);
+  if (mode === 'loyalty' || mode === 'trade' || mode === 'scarcity' || mode === 'caravans' || mode === 'geography' || mode === 'gm') return rgba(MAP_COLORS.slate, 0.30);
   return s.color || rgba(MAP_COLORS.slate, 0.6);
 }
 function updateMapLegend(mode) {
@@ -720,6 +781,7 @@ function updateMapLegend(mode) {
     trade: '<span>Лінія — обсяг торгівлі</span>',
     caravans: '<span>Суцільна лінія — магістраль, ● — караван із вантажем</span>',
     geography: '<span>Кільце — кліматичний пояс, ⚓ — порт, ≈ — річка, зірка — регіон зі specialties</span>',
+    gm: '<span>✎ — нотатка ГМ, пунктир — кастомний маршрут, клік — редагувати</span>',
     scarcity: '<span>Квадрат — ціна до бази</span>',
     stability: '<span>Низька ↔ висока</span>',
     wealth: '<span>Бідна ↔ багата держава</span>',
@@ -856,6 +918,19 @@ function drawMap() {
       ctx.strokeStyle = rgba(MAP_COLORS.parchment, 0.9); ctx.lineWidth = 1 / view.s; ctx.stroke();
     }
   }
+  if (mode === 'gm') {
+    for (const r of (gmState().routes || [])) {
+      const pts = gmRoutePoints(r);
+      if (pts.length < 2) continue;
+      ctx.save();
+      ctx.strokeStyle = rgba(MAP_COLORS.verdigris, 0.95);
+      ctx.lineWidth = 2.6 / view.s;
+      ctx.setLineDash([9 / view.s, 5 / view.s]);
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke(); ctx.restore();
+    }
+  }
 
   // Підсвічений маршрут подорожі з D&D-калькулятора
   if (window._activeRoute?.points?.length > 1) {
@@ -914,6 +989,20 @@ function drawMap() {
   for (const mk of DATA.markers) {
     ctx.fillStyle = '#ff6b35';
     ctx.beginPath(); ctx.arc(mk.x, mk.y, 4 / view.s, 0, Math.PI * 2); ctx.fill();
+  }
+  if (mode === 'gm') {
+    ctx.font = `${Math.max(9, 10 / view.s)}px ${getComputedStyle(document.body).fontFamily}`;
+    for (const n of (gmState().notes || [])) {
+      if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+      const r = 6 / Math.pow(view.s, 0.55);
+      ctx.fillStyle = rgba(MAP_COLORS[n.color] || MAP_COLORS.brass, 0.96);
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = rgba(MAP_COLORS.parchment, 0.92); ctx.lineWidth = 1.2 / view.s; ctx.stroke();
+      if (document.getElementById('chk-labels')?.checked) {
+        ctx.fillStyle = rgba(MAP_COLORS.parchment, 0.95);
+        ctx.fillText('✎ ' + (n.title || ''), n.x + r + 3 / view.s, n.y + 3 / view.s);
+      }
+    }
   }
   for (const p of provs) {
     if (p.x == null || p.y == null) continue;
@@ -1011,6 +1100,26 @@ function initMapEvents() {
     const wx = (mx - view.x) / view.s, wy = (my - view.y) / view.s;
     const mode = document.getElementById('map-mode')?.value || 'political';
     const provs = DATA.provinces || [];
+    if (mode === 'gm') {
+      const n = gmFindNote(wx, wy);
+      if (n) {
+        tip.innerHTML = `<b>✎ ${escHtml(n.title)}</b><br>${escHtml(n.text || '')}<br><span class="muted">Клік — редагувати нотатку</span>`;
+        placeMapTip(tip, mx, my); return;
+      }
+      const mk = gmFindMarket(wx, wy);
+      if (mk) {
+        tip.innerHTML = `<b>${escHtml(mk.uk)}</b><br>Ринок #${mk.id} · клік — додати попит<br><span class="muted">або обрати кінцеву точку маршруту</span>`;
+        placeMapTip(tip, mx, my); return;
+      }
+      const ei = gmFindEdge(wx, wy);
+      if (ei != null) {
+        const v = gmState().edges?.[String(ei)] || {};
+        tip.innerHTML = `<b>${escHtml(gmEdgeName(ei))}</b><br>Ребро #${ei} · стан <b>${escHtml(v.condition ?? 1)}</b> · пропускна ×<b>${escHtml(v.cap_mult ?? 1)}</b><br><span class="muted">Клік — редагувати ребро</span>`;
+        placeMapTip(tip, mx, my); return;
+      }
+      tip.innerHTML = '<b>GM-редактор</b><br><span class="muted">Клік на порожньому місці — поставити булавку тут</span>';
+      placeMapTip(tip, mx, my); return;
+    }
     if ((mode === 'provinces' || mode === 'loyalty') && provs.length) {
       let bestP = null, bp = (16 / view.s) ** 2;
       for (const p of provs) {
@@ -1063,6 +1172,20 @@ function initMapEvents() {
     const rc = cv.getBoundingClientRect(), wx = (e.clientX - rc.left - view.x) / view.s, wy = (e.clientY - rc.top - view.y) / view.s;
     const mode = document.getElementById('map-mode')?.value || 'political';
     const provs = DATA.provinces || [];
+    if (mode === 'gm') {
+      const n = gmFindNote(wx, wy);
+      if (n) { showTab('gm'); fillGmNote(n.id); return; }
+      const mk = gmFindMarket(wx, wy);
+      if (mk) { showTab('gm'); fillGmMarket(mk.id); return; }
+      const ei = gmFindEdge(wx, wy);
+      if (ei != null) { showTab('gm'); fillGmEdge(ei); return; }
+      showTab('gm');
+      document.getElementById('gm-note-id').value = '';
+      document.getElementById('gm-note-x').value = Math.round(wx * 10) / 10;
+      document.getElementById('gm-note-y').value = Math.round(wy * 10) / 10;
+      document.getElementById('gm-note-title').focus();
+      return;
+    }
     if ((mode === 'provinces' || mode === 'loyalty') && provs.length) {
       let bestP = null, bp = (16 / view.s) ** 2;
       for (const p of provs) {
@@ -1087,6 +1210,224 @@ function initMapEvents() {
     const sid = _findStateAtPoint(wx, wy);
     if (sid != null) { openState(sid); }
   });
+}
+
+// ---------------- GM-РЕДАКТОР КАРТИ
+function gmState() {
+  return DATA?.gm_edits || { notes: [], markets: {}, edges: {}, routes: [] };
+}
+function gmSetOptions(el, items, prev) {
+  if (!el) return;
+  const keep = prev === undefined || prev === null ? el.value : String(prev);
+  el.innerHTML = items.map(x => {
+    const v = Array.isArray(x) ? x[0] : x.value;
+    const label = Array.isArray(x) ? x[1] : x.label;
+    return `<option value="${escHtml(v)}">${escHtml(label)}</option>`;
+  }).join('');
+  if (items.some(x => String(Array.isArray(x) ? x[0] : x.value) === keep)) el.value = keep;
+}
+function gmMarketName(mid) {
+  const m = (DATA?.markets || []).find(x => x.id === Number(mid));
+  return m ? m.uk : `#${mid}`;
+}
+function gmEdgeName(ei) {
+  const e = (DATA?.edges || [])[Number(ei)];
+  return e ? `${gmMarketName(e.a)} → ${gmMarketName(e.b)}` : `#${ei}`;
+}
+function gmRoutePoints(r) {
+  const byId = new Map((DATA?.markets || []).map(m => [m.id, m]));
+  return (r?.markets || []).map(mid => {
+    const m = byId.get(Number(mid));
+    return m && Number.isFinite(m.x) && Number.isFinite(m.y) ? { x: m.x, y: m.y } : null;
+  }).filter(Boolean);
+}
+function renderGmEditor() {
+  if (!DATA) return;
+  const edits = gmState();
+  const prev = {
+    noteMarket: document.getElementById('gm-note-market')?.value,
+    noteBurg: document.getElementById('gm-note-burg')?.value,
+    noteProvince: document.getElementById('gm-note-province')?.value,
+    market: document.getElementById('gm-market')?.value,
+    good: document.getElementById('gm-good')?.value,
+    edge: document.getElementById('gm-edge')?.value,
+    routeId: document.getElementById('gm-route-id')?.value,
+    routeFrom: document.getElementById('gm-route-from')?.value,
+    routeTo: document.getElementById('gm-route-to')?.value,
+  };
+  const plain = [{ value: '', label: '—' }];
+  gmSetOptions(document.getElementById('gm-note-market'),
+    plain.concat((DATA.markets || []).map(m => ({ value: m.id, label: m.uk }))), prev.noteMarket);
+  gmSetOptions(document.getElementById('gm-note-burg'),
+    plain.concat((DATA.burgs || []).map(b => ({ value: b.id, label: b.uk }))), prev.noteBurg);
+  gmSetOptions(document.getElementById('gm-note-province'),
+    plain.concat((DATA.provinces || []).map(p => ({ value: p.id, label: p.uk }))), prev.noteProvince);
+  gmSetOptions(document.getElementById('gm-market'),
+    (DATA.markets || []).map(m => ({ value: m.id, label: m.uk })), prev.market);
+  gmSetOptions(document.getElementById('gm-good'),
+    Object.entries(DATA.goods_brief || {}).map(([id, name]) => ({ value: id, label: `${name} (#${id})` })), prev.good);
+  gmSetOptions(document.getElementById('gm-edge'),
+    (DATA.edges || []).map((e, i) => ({ value: i, label: `#${i}: ${gmMarketName(e.a)} → ${gmMarketName(e.b)}` })), prev.edge);
+  gmSetOptions(document.getElementById('gm-route-id'),
+    plain.concat((edits.routes || []).map(r => ({ value: r.id, label: `#${r.id}: ${r.name}` }))), prev.routeId);
+  gmSetOptions(document.getElementById('gm-route-from'),
+    (DATA.markets || []).map(m => ({ value: m.id, label: m.uk })), prev.routeFrom);
+  gmSetOptions(document.getElementById('gm-route-to'),
+    (DATA.markets || []).map(m => ({ value: m.id, label: m.uk })), prev.routeTo);
+
+  document.getElementById('gm-note-list').innerHTML = (edits.notes || []).length
+    ? edits.notes.map(n => `<div style="padding:3px 0;border-bottom:1px solid var(--rule)">
+        <a class="link" onclick="fillGmNote(${jsArg(n.id)})">${escHtml(n.title)}</a>
+        ${n.text ? `<span class="muted">— ${escHtml(n.text.slice(0, 48))}</span>` : ''}
+        <button onclick="gmDeleteById('note',${jsArg(n.id)})" title="Видалити">✕</button></div>`).join('')
+    : '<span class="muted">Нотаток немає</span>';
+  const marketRows = Object.entries(edits.markets || {}).flatMap(([mid, block]) =>
+    Object.entries(block?.want || {}).map(([gid, q]) => ({ mid, gid, q })));
+  document.getElementById('gm-market-list').innerHTML = marketRows.length
+    ? marketRows.map(x => `<div style="padding:3px 0;border-bottom:1px solid var(--rule)">
+        <a class="link" onclick="fillGmMarket(${jsArg(x.mid)},${jsArg(x.gid)})">${escHtml(gmMarketName(x.mid))}: ${escHtml(DATA.goods_brief?.[x.gid] || x.gid)} +${x.q}</a>
+        <button onclick="gmDeleteMarket(${jsArg(x.mid)},${jsArg(x.gid)})" title="Видалити">✕</button></div>`).join('')
+    : '<span class="muted">Правок попиту немає</span>';
+  const edgeRows = Object.entries(edits.edges || {});
+  document.getElementById('gm-edge-list').innerHTML = edgeRows.length
+    ? edgeRows.map(([ei, v]) => `<div style="padding:3px 0;border-bottom:1px solid var(--rule)">
+        <a class="link" onclick="fillGmEdge(${jsArg(ei)})">#${escHtml(ei)} ${escHtml(gmEdgeName(ei))} · ${v.condition} / ×${v.cap_mult}</a>
+        <button onclick="gmDeleteEdge(${jsArg(ei)})" title="Видалити">✕</button></div>`).join('')
+    : '<span class="muted">Правок ребер немає</span>';
+  document.getElementById('gm-route-list').innerHTML = (edits.routes || []).length
+    ? edits.routes.map(r => `<div style="padding:4px 0;border-bottom:1px solid var(--rule)">
+        <a class="link" onclick="fillGmRoute(${jsArg(r.id)})">#${r.id} ${escHtml(r.name)}</a>
+        <span class="muted">${(r.markets || []).length} ринків · ${Math.round(r.dist || 0)} км</span>
+        <button onclick="gmDeleteById('route',${jsArg(r.id)})" title="Видалити">✕</button></div>`).join('')
+    : '<span class="muted">Кастомних маршрутів немає</span>';
+}
+function gmVal(id) { return (document.getElementById(id)?.value ?? '').trim(); }
+function gmNum(id) {
+  const v = Number(gmVal(id));
+  return Number.isFinite(v) ? v : null;
+}
+function fillGmNote(id) {
+  const n = (gmState().notes || []).find(x => String(x.id) === String(id));
+  if (!n) return;
+  document.getElementById('gm-note-id').value = n.id;
+  document.getElementById('gm-note-title').value = n.title || '';
+  document.getElementById('gm-note-text').value = n.text || '';
+  document.getElementById('gm-note-color').value = n.color || 'brass';
+  document.getElementById('gm-note-x').value = n.x;
+  document.getElementById('gm-note-y').value = n.y;
+  document.getElementById('gm-note-market').value = n.market == null ? '' : String(n.market);
+  document.getElementById('gm-note-burg').value = n.burg == null ? '' : String(n.burg);
+  document.getElementById('gm-note-province').value = n.province == null ? '' : String(n.province);
+}
+function fillGmMarket(mid, gid) {
+  if (mid != null) document.getElementById('gm-market').value = String(mid);
+  if (gid != null) {
+    document.getElementById('gm-good').value = String(gid);
+    const midKey = String(mid ?? document.getElementById('gm-market').value);
+    const block = gmState().markets?.[midKey] || {};
+    document.getElementById('gm-want').value = block.want?.[String(gid)] ?? '';
+  } else document.getElementById('gm-want').value = '';
+}
+function fillGmEdge(ei) {
+  if (ei == null) return;
+  document.getElementById('gm-edge').value = String(ei);
+  const v = gmState().edges?.[String(ei)] || {};
+  document.getElementById('gm-condition').value = v.condition ?? 1;
+  document.getElementById('gm-capmult').value = v.cap_mult ?? 1;
+}
+function fillGmRoute(id) {
+  const r = (gmState().routes || []).find(x => String(x.id) === String(id));
+  if (!r) return;
+  document.getElementById('gm-route-id').value = String(r.id);
+  document.getElementById('gm-route-name').value = r.name || '';
+  if ((r.markets || []).length >= 2) {
+    document.getElementById('gm-route-from').value = String(r.markets[0]);
+    document.getElementById('gm-route-to').value = String(r.markets[r.markets.length - 1]);
+  }
+}
+async function gmPost(payload) {
+  const res = await api('/api/gm_edit', payload);
+  toast(res.message || res.error || 'Помилка правки');
+  if (!res.error) await refresh();
+  return res;
+}
+async function gmSave(kind) {
+  if (kind === 'note') {
+    return gmPost({ kind, action: 'upsert', id: gmVal('gm-note-id'), note: {
+      x: gmNum('gm-note-x'), y: gmNum('gm-note-y'),
+      title: gmVal('gm-note-title'), text: gmVal('gm-note-text'), color: gmVal('gm-note-color'),
+      market: gmVal('gm-note-market') || null, burg: gmVal('gm-note-burg') || null,
+      province: gmVal('gm-note-province') || null,
+    } });
+  }
+  if (kind === 'market') {
+    return gmPost({ kind, action: 'upsert', market: gmNum('gm-market'),
+      good: gmNum('gm-good'), want: gmNum('gm-want') });
+  }
+  if (kind === 'edge') {
+    return gmPost({ kind, action: 'upsert', edge: gmNum('gm-edge'),
+      condition: gmNum('gm-condition'), cap_mult: gmNum('gm-capmult') });
+  }
+  const rid = gmVal('gm-route-id');
+  return gmPost({ kind, action: 'upsert',
+    ...(rid ? { id: Number(rid) } : {}),
+    name: gmVal('gm-route-name'), from: gmNum('gm-route-from'), to: gmNum('gm-route-to') });
+}
+async function gmDelete(kind) {
+  if (kind === 'note') return gmDeleteById(kind, gmVal('gm-note-id'));
+  if (kind === 'market') return gmDeleteMarket(gmNum('gm-market'), gmNum('gm-good'));
+  if (kind === 'edge') return gmDeleteEdge(gmNum('gm-edge'));
+  return gmDeleteById(kind, gmVal('gm-route-id'));
+}
+function gmDeleteById(kind, id) {
+  return gmPost({ kind, action: 'delete', id });
+}
+function gmDeleteMarket(mid, gid) {
+  return gmPost({ kind: 'market', action: 'delete', market: mid, good: gid });
+}
+function gmDeleteEdge(ei) {
+  return gmPost({ kind: 'edge', action: 'delete', edge: ei });
+}
+function openGmMapMode() {
+  showTab('overview');
+  const sel = document.getElementById('map-mode');
+  if (sel) sel.value = 'gm';
+  renderGmEditor();
+  drawMap();
+  toast('Клікніть нотатку, ринок або ребро, щоб підставити ID у форму.');
+}
+function gmFindNote(wx, wy) {
+  let best = null, bd = (16 / view.s) ** 2;
+  for (const n of (gmState().notes || [])) {
+    if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+    const d = (n.x - wx) ** 2 + (n.y - wy) ** 2;
+    if (d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
+function gmFindMarket(wx, wy) {
+  let best = null, bd = (16 / view.s) ** 2;
+  for (const m of (DATA?.markets || [])) {
+    if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) continue;
+    const d = (m.x - wx) ** 2 + (m.y - wy) ** 2;
+    if (d < bd) { bd = d; best = m; }
+  }
+  return best;
+}
+function _gmSegDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = dx * dx + dy * dy;
+  const t = len ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len)) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+function gmFindEdge(wx, wy) {
+  let best = null, bd = 7 / view.s;
+  (DATA?.edges || []).forEach((e, i) => {
+    if (![e.ax, e.ay, e.bx, e.by].every(Number.isFinite)) return;
+    const d = _gmSegDist(wx, wy, e.ax, e.ay, e.bx, e.by);
+    if (d < bd) { bd = d; best = i; }
+  });
+  return best;
 }
 
 // ---------------- ГРАФІКИ
