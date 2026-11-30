@@ -14,6 +14,8 @@ from . import dnd_tools as DT
 
 DEFAULT_VAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                              "DnD1", "D&D1", "Симуляція")
+DEFAULT_USER_VAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                  "DnD1", "D&D1")
 DEFAULT_FOUNDRY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                    "DnD1", "D&D1", "Foundry_Imports")
 
@@ -1101,4 +1103,1193 @@ def export_foundry_vtt(sim, out_dir=None, burg_id=None):
         actors=actors,
         shops=shops,
         journals=journals,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Імпорт тексту та автоматичне підтягування даних зі сховища Obsidian (.md)
+# ---------------------------------------------------------------------------
+_STATE_HINT_WORDS = (
+    "імперія", "королівство", "князівство", "герцогство", "республіка",
+    "теократія", "орден", "ханство", "каганат", "султанат",
+    "конфедерація", "вільне місто", "маркграфство", "графство",
+)
+_STATE_PREFIX_RE = re.compile(
+    r"^(?:велике\s+герцогство|об['’]єднане\s+королівство|вільне\s+місто|"
+    r"імперія|королівство|князівство|герцогство|республіка|теократія|"
+    r"орден|ханство|каганат|султанат|конфедерація|маркграфство|графство)\s+",
+    re.IGNORECASE,
+)
+
+
+def _strip_obsidian_markup(s):
+    """Очищує Markdown та вікі-посилання `[[Ціль|Текст]]` до звичайного тексту."""
+    t = str(s or "")
+    t = re.sub(r"\[\[[^\]|]+\|([^\]]+)\]\]", r"\1", t)
+    t = re.sub(r"\[\[([^\]]+)\]\]", r"\1", t)
+    t = t.replace("==", "")
+    t = re.sub(r"[*_`]+", "", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _strip_parens_eng(s):
+    """Розділяє українську назву та англійський/альтернативний запис у дужках."""
+    clean = _strip_obsidian_markup(s)
+    eng = ""
+    m = re.match(r"^(.*?)\s*\(([^()]+)\)\s*$", clean)
+    if m:
+        head = m.group(1).strip()
+        tail = m.group(2).strip()
+        if head and re.search(r"[A-Za-z]", tail):
+            clean = head
+            eng = tail.split("/")[0].strip()
+    return clean, eng
+
+
+def _parse_pop_k(s):
+    """Перетворює текстове населення ('~1,665,000', '2.5 млн', '40 тис.') у тисячі осіб."""
+    txt = _strip_obsidian_markup(s).lower()
+    if not txt:
+        return None
+    m_mln = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:млн|million|m\b)", txt)
+    if m_mln:
+        return round(float(m_mln.group(1).replace(",", ".")) * 1000.0, 2)
+    m_tis = re.search(r"(\d+(?:[.,\s]\d+)*)\s*(?:тис|тыс|k\b)", txt)
+    if m_tis:
+        num = m_tis.group(1).replace(" ", "").replace(",", ".")
+        try:
+            return round(float(num), 2)
+        except ValueError:
+            pass
+    m_num = re.search(r"(\d[\d,\s\u00a0]*(?:\.\d+)?)", txt)
+    if not m_num:
+        return None
+    raw_num = m_num.group(1).replace(" ", "").replace("\u00a0", "").replace(",", "")
+    try:
+        val = float(raw_num)
+    except ValueError:
+        return None
+    return round(val / 1000.0 if val >= 200.0 else val, 2)
+
+
+def _parse_xy_coords(text):
+    """Шукає координати карти у форматах 'x: 1760.53, y: 343.69' або 'X=840 Y=495'."""
+    s = str(text or "")
+    m = re.search(r"\bx\s*[:=]\s*([-+]?\d+(?:\.\d+)?)\s*[,;\s/|]+\s*y\s*[:=]\s*([-+]?\d+(?:\.\d+)?)", s, re.IGNORECASE)
+    if m:
+        return round(float(m.group(1)), 1), round(float(m.group(2)), 1)
+    m2 = re.search(r"координат\w*[^0-9-]*\(?\s*(\d{2,4}(?:\.\d+)?)\s*[,;]\s*(\d{2,4}(?:\.\d+)?)\s*\)?", s, re.IGNORECASE)
+    if m2:
+        return round(float(m2.group(1)), 1), round(float(m2.group(2)), 1)
+    return None, None
+
+
+def _split_list_items(val):
+    """Розбиває перелік назв міст/провінцій, прибираючи 'тощо' та дужки."""
+    raw = _strip_obsidian_markup(val)
+    if not raw or raw in ("—", "-"):
+        return []
+    out = []
+    seen = set()
+    for part in re.split(r"[,;]+", raw):
+        item = re.sub(r"\s*\b(?:тощо|та ін\.?|і т\.д\.?|and others)\b\.?", "", part, flags=re.IGNORECASE).strip(" .")
+        item, _ = _strip_parens_eng(item)
+        if not item or len(item) < 2:
+            continue
+        k = item.lower()
+        if k not in seen:
+            seen.add(k)
+            out.append(item)
+    return out
+
+
+_GENERIC_NOTE_STEMS = {
+    "основна інформація", "основне", "аристократи", "центр", "фракції",
+    "контори", "опис", "pasted", "note", "main", "readme", "інформація",
+}
+_SCRATCHPAD_NOISE_RE = re.compile(
+    r"(?:"
+    r"^\s*\d+\s*[-–—]?\s*(?:шт|кузнец|кухар|плотник|м['’]ясник|сержант|людей|робітник|воїн|кз\b)"
+    r"|^\s*(?:стража\s*\(|початок\s+будівництв|трати\s*[-–—:]|податок\s+в\s+місяць|"
+    r"жалування\s+\d+|через\s+\d+\s+тижн|ручна\s+сокира|сіл\s+навколо|казна\s*[-–—]\s*-?\d|"
+    r"-\s*\d+\s+за\s+найманих|канцеляр[іії]+\s+\d|стіни\s*[-–—]\s*за\s+\d|"
+    r"дит\s*будинок\s*[-–—]\s*за\s+\d|\d+-кз\b)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_scratchpad_noise_line(line):
+    """Відсіює чорнові ігрові підрахунки худоби, ремісників, сторожі й таймерів будівництва."""
+    s = _strip_obsidian_markup(line).strip()
+    if not s:
+        return False
+    return bool(_SCRATCHPAD_NOISE_RE.search(s))
+
+
+def _infer_context_from_path(filename):
+    """Витягує державу, місто та континент із ієрархії папок сховища Obsidian."""
+    norm = str(filename or "note.md").replace("\\", "/").strip("/")
+    parts = [p for p in norm.split("/") if p]
+    base = parts[-1] if parts else "note.md"
+    stem_raw = os.path.splitext(base)[0].strip()
+    is_cap_file = bool(re.search(r"\(столиц[яі]\)", stem_raw, re.IGNORECASE))
+    stem_clean = re.sub(r"\((?:столиц[яі]|місто|порт)\)", "", stem_raw, flags=re.IGNORECASE).strip()
+    stem_clean, stem_eng = _strip_parens_eng(stem_clean)
+    dirs = parts[:-1]
+    continent = ""
+    folder_state = ""
+    skip_dirs = {"країни", "міста", "локації", "світ", "основна інф", "гра", "npc", "фракції", "організації", "держави"}
+    for idx, d in enumerate(dirs):
+        m_cont = re.match(r"^континент\s+(.+)$", d.strip(), re.IGNORECASE)
+        if m_cont:
+            continent = m_cont.group(1).strip()
+            continue
+        dl = d.strip().lower()
+        if dl not in skip_dirs and dl not in _GENERIC_NOTE_STEMS and idx >= len(dirs) - 2:
+            folder_state = d.strip()
+    is_generic_stem = stem_clean.lower() in _GENERIC_NOTE_STEMS or stem_clean.lower().startswith("основн")
+    source_label = "/".join(parts[-2:]) if len(parts) >= 2 else base
+    return dict(
+        stem=stem_clean,
+        stem_eng=stem_eng,
+        is_generic_stem=is_generic_stem,
+        is_cap_file=is_cap_file,
+        folder_state=folder_state,
+        continent=continent,
+        source=source_label,
+    )
+
+
+def _extract_markdown_kv(text):
+    """Витягує ключі з YAML frontmatter і рядків вигляду 'Ключ: Значення' або 'Ключ - Значення'."""
+    kv = dict(_parse_frontmatter(text))
+    for line in str(text or "").splitlines():
+        s = line.strip()
+        if not s or s.startswith(("#", "---", "|", ">")) or _is_scratchpad_noise_line(s):
+            continue
+        clean_line = re.sub(r"^[-*•]\s+", "", s)
+        segs = clean_line.split("|") if "|" in clean_line else [clean_line]
+        for seg in segs:
+            m = re.match(
+                r"^(?:\*\*|__)?([А-Яа-яІіЇїЄєҐґA-Za-z][А-Яа-яІіЇїЄєҐґA-Za-z0-9\s'()-]{1,42}?)"
+                r"(?:\*\*|__)?\s*(?::|\s+[-–—]\s+)\s*(?:\*\*|__)?(.+)$",
+                seg.strip(),
+            )
+            if not m:
+                continue
+            k = _strip_obsidian_markup(m.group(1)).lower()
+            v = _strip_obsidian_markup(m.group(2))
+            if k and v and k not in kv:
+                kv[k] = v
+    return kv
+
+
+def _parse_markdown_tables(text):
+    """Парсить усі Markdown-таблиці в список `(headers_lower, rows_of_dicts)`."""
+    tables = []
+    lines = str(text or "").splitlines()
+    i = 0
+    while i + 1 < len(lines):
+        ln = lines[i].strip()
+        nxt = lines[i + 1].strip()
+        if ln.startswith("|") and nxt.startswith("|") and re.match(r"^\|[\s:|-]+\|?$", nxt):
+            headers = [_strip_obsidian_markup(c).lower() for c in ln.strip("|").split("|")]
+            i += 2
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [_strip_obsidian_markup(c) for c in lines[i].strip().strip("|").split("|")]
+                row = {headers[idx]: (cells[idx] if idx < len(cells) else "") for idx in range(len(headers)) if headers[idx]}
+                rows.append(row)
+                i += 1
+            tables.append((headers, rows))
+            continue
+        i += 1
+    return tables
+
+
+def _detect_goods_in_text(text):
+    """Знаходить згадки відомих товарів із довідника в тексті нотатки."""
+    low = _strip_obsidian_markup(text).lower()
+    raw_names, craft_names = [], []
+    raw_cat_ids = {"Сировина", "Їжа та напої", "Екзотика й скарби", "Стратегічна сировина", "Спецресурси"}
+    for gid, guk in sorted((getattr(LD, "GOODS_UK", {}) or {}).items()):
+        name = str(guk or "").strip()
+        if len(name) < 4:
+            continue
+        stem = name.lower()
+        if len(stem) >= 5:
+            stem = stem[:-1]
+        if re.search(r"(?<![а-яіїєґ])" + re.escape(stem), low):
+            cat = (getattr(LD, "GOOD_CATS", {}) or {}).get(gid, "")
+            target = raw_names if (cat in raw_cat_ids or gid <= 42) else craft_names
+            if name not in target:
+                target.append(name)
+    return raw_names[:6], craft_names[:6]
+
+
+def _extract_obsidian_npcs(text, default_state=""):
+    """Витягує NPC як із карток 'Ім'я:/Раса:/Клас:', так і зі списків секцій NPC."""
+    npcs = []
+    seen = set()
+
+    # Формат 1: картки через '---' або послідовність 'Ім'я: ...'
+    blocks = re.split(r"(?m)^\s*---\s*$", str(text or ""))
+    for blk in blocks:
+        if not re.search(r"(?im)^(?:[-*]\s*)?(?:\*\*)?Ім['’]я(?:\*\*)?\s*:", blk):
+            continue
+        kv = _extract_markdown_kv(blk)
+        name = kv.get("ім'я") or kv.get("ім’я") or kv.get("name") or ""
+        name, _ = _strip_parens_eng(name)
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        role = kv.get("клас") or kv.get("посада") or kv.get("роль") or "постать"
+        tags = re.findall(r"#([А-Яа-яІіЇїЄєҐґA-Za-z0-9_-]+)", blk)
+        loc = default_state or (tags[0] if tags else "Світ")
+        race = kv.get("раса") or ""
+        lvl = kv.get("рівень") or ""
+        desc = kv.get("опис") or kv.get("характер") or ""
+        traits = [x for x in (race, f"Рівень {lvl}" if lvl else "", kv.get("світогляд") or "") if x]
+        npcs.append(dict(
+            name=name[:64],
+            role=_strip_obsidian_markup(role)[:64],
+            faction=tags[1] if len(tags) > 1 else loc,
+            traits=traits or ["З імпорту Obsidian"],
+            hook=(desc or f"Згадується в нотатках ({loc})")[:180],
+            location=loc[:80],
+            state_uk=loc[:80],
+        ))
+
+    # Формат 2: секції ## ... Постаті та Персонажі (NPC)
+    sec_m = re.search(r"(?im)^##+\s*[^\n]*(?:NPC|Персонажі|Постаті)[^\n]*\n(.*?)(?=^##\s|\Z)", str(text or ""), re.DOTALL)
+    if sec_m:
+        cur = None
+        for ln in sec_m.group(1).splitlines():
+            m_head = re.match(r"^\s*[-*]\s+\*\*(.+?)\*\*\s*$", ln)
+            if m_head:
+                nm, _ = _strip_parens_eng(m_head.group(1))
+                if nm and nm.lower() not in seen:
+                    seen.add(nm.lower())
+                    cur = dict(
+                        name=nm[:64],
+                        role="постать",
+                        faction=default_state or "Світ",
+                        traits=[],
+                        hook="",
+                        location=default_state or "Світ",
+                        state_uk=default_state or "",
+                    )
+                    npcs.append(cur)
+                else:
+                    cur = None
+            elif cur is not None:
+                m_sub = re.match(r"^\s+[-*]\s+\*?(Посада|Роль|Характер|Опис)\s*:?\*?\s*:?\s*(.+)$", ln, re.IGNORECASE)
+                if m_sub:
+                    k_sub = m_sub.group(1).lower()
+                    v_sub = _strip_obsidian_markup(m_sub.group(2))
+                    if k_sub in ("посада", "роль"):
+                        cur["role"] = v_sub[:64]
+                    else:
+                        cur["hook"] = v_sub[:180]
+    return npcs
+
+
+def _extract_obsidian_quests(text, default_loc="", default_state=""):
+    """Витягує квестові зачіпки із розділів 'Зачіпки для Гравців' / 'Квести'."""
+    quests = []
+    seen = set()
+    pattern = r"(?im)^##+\s*[^\n]*(?:Зачіпки|Adventure Hooks|Квести|Завдання)[^\n]*\n(.*?)(?=^##\s|\Z)"
+    for sec in re.findall(pattern, str(text or ""), re.DOTALL):
+        for ln in sec.splitlines():
+            m = re.match(r"^\s*(?:[-*]|\d+\.)\s+\*\*(.+?)\*\*[:\s-]*(.+)$", ln)
+            if not m:
+                continue
+            title = _strip_obsidian_markup(m.group(1)).rstrip(":")
+            body = _strip_obsidian_markup(m.group(2))
+            if not title or title.lower() in seen:
+                continue
+            seen.add(title.lower())
+            rw_m = re.search(r"(\d+(?:[\s,]\d+)*\s*(?:зм|золот\w*|пм|см))", body, re.IGNORECASE)
+            quests.append(dict(
+                title=title[:96],
+                category="Нотатка Obsidian",
+                location=default_loc or default_state or "Світ",
+                state_uk=default_state or "Світ",
+                patron=default_loc or "Зі сховища Майстра",
+                reward=rw_m.group(1) if rw_m else "Нагорода за сюжетом",
+                urgency="Звичайна",
+                text=body[:280],
+            ))
+    return quests
+
+
+def _extract_obsidian_markers(text, default_x=None, default_y=None, context_name=""):
+    """Виявляє знакові локації (вежі, цитаделі, крипти, руїни тощо) для маркерів карти."""
+    rules = [
+        (r"(?:Онікс\w*|Магічн\w*)\s+(?:Веж\w*|Башт\w*)|Філіал\s+Башти", "tower"),
+        (r"Цитадел\w*[^.\n]{0,40}|Фортец\w+\s+[А-ЯІЇЄҐ][^.\n]{2,30}", "fort"),
+        (r"Крипт\w+\s+[А-ЯІЇЄҐ][^.\n]{2,30}|Підземелл\w+|Водян\w+\s+штольн\w+", "dungeon"),
+        (r"Руїн\w+\s+[А-ЯІЇЄҐ][^.\n]{2,30}", "ruins"),
+        (r"Шахт\w+\s+[А-ЯІЇЄҐ][^.\n]{2,30}|Рудник\w*\s+[А-ЯІЇЄҐ][^.\n]{2,30}", "mine"),
+        (r"Портал\w*\s+[А-ЯІЇЄҐ][^.\n]{2,30}|Брам\w+\s+у\s+[А-ЯІЇЄҐ][^.\n]{2,30}", "portal"),
+        (r"Вулкан\w*\s+[А-ЯІЇЄҐ][^.\n]{2,30}", "volcano"),
+        (r"Святилищ\w+\s+[А-ЯІЇЄҐ][^.\n]{2,30}|Дольмен\w*", "shrine"),
+    ]
+    markers = []
+    seen = set()
+    clean = _strip_obsidian_markup(text)
+    for idx, (rx, mtype) in enumerate(rules):
+        for m in re.finditer(rx, clean):
+            label = m.group(0).strip(" .,:;")
+            if len(label) < 4 or label.lower() in seen:
+                continue
+            seen.add(label.lower())
+            mx = round((default_x or 800.0) + ((idx % 3) - 1) * 14.0, 1) if default_x is not None else None
+            my = round((default_y or 450.0) + ((idx // 3) - 1) * 12.0, 1) if default_y is not None else None
+            mk = dict(name=label[:72], type=mtype, notes=f"Джерело: {context_name}" if context_name else "Імпорт Obsidian")
+            if mx is not None and my is not None:
+                mk["x"] = mx
+                mk["y"] = my
+            markers.append(mk)
+            if len(markers) >= 4:
+                return markers
+    return markers
+
+
+def _extract_lore_text(text, max_chars=700):
+    """Вибирає описовий лор із секцій або змістовних абзаців, ігноруючи чорнові підрахунки."""
+    gm_sec = re.search(r"(?im)^##\s*Нотатки Майстра\s*\n(.*?)(?=^##\s|\Z)", str(text or ""), re.DOTALL)
+    if gm_sec and gm_sec.group(1).strip():
+        return _strip_obsidian_markup(gm_sec.group(1))[:max_chars]
+    paras = []
+    bullets = []
+    for ln in str(text or "").splitlines():
+        s = ln.strip()
+        if not s or s.startswith(("#", "---", "|", ">", "[[")) or _is_scratchpad_noise_line(s):
+            continue
+        if s.startswith(("-", "*", "•")):
+            cb = _strip_obsidian_markup(re.sub(r"^[-*•]\s+", "", s))
+            if len(cb) >= 40 and ":" in cb:
+                bullets.append(cb)
+            continue
+        c = _strip_obsidian_markup(s)
+        if len(c) >= 35:
+            paras.append(c)
+        if sum(len(p) for p in paras) >= max_chars:
+            break
+    chosen = paras if paras else bullets
+    return " ".join(chosen)[:max_chars]
+
+
+_TITLE_NPC_ROLES = (
+    r"Король|Королева|Принц|Принцеса|Імператор|Імператриця|Князь|Княгиня|"
+    r"Герцог|Герцогиня|Маркграф|Маркграфиня|Маркіз|Маркіза|Граф|Графиня|"
+    r"Барон|Баронеса|Ярл|Архімаг|Бургомістр|Управляючий|Камердинер|Канцлер|"
+    r"Намісник|Полковник|Лорд-Канцлер|Сер"
+)
+_NAME_STOP_WORDS = {
+    "світ", "світу", "люди", "землі", "місто", "держава", "імперія", "королівство",
+    "князівство", "герцогство", "республіка", "теократія", "невідомо", "немає",
+    "тут", "там", "вона", "вони", "його", "її", "всі", "усі", "сенат", "орден",
+    "північ", "південь", "схід", "захід", "центр", "столиця", "фортеця", "порт",
+    "разом", "тощо", "інше", "новий", "старий", "великий", "малий", "головний",
+}
+
+
+def _extract_titled_npcs(text, default_state="", source="note.md"):
+    """Витягує іменованих персонажів із рядків 'Титул - Ім'я' та з тексту з титулами."""
+    npcs = []
+    seen = set()
+
+    def _add(nm, role, hook=""):
+        clean_nm, _ = _strip_parens_eng(nm)
+        clean_nm = re.sub(r"^(?:I|II|III|IV|V)\b", "", clean_nm).strip(" .,:;-—")
+        parts = clean_nm.split()
+        if not parts or len(clean_nm) < 3 or parts[0].lower() in _NAME_STOP_WORDS:
+            return
+        if not re.match(r"^[А-ЯІЇЄҐA-Z]", parts[0]):
+            return
+        key = clean_nm.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        npcs.append(dict(
+            name=clean_nm[:64],
+            role=role[:64],
+            faction=default_state or "Світ",
+            traits=["Із нотаток Obsidian"],
+            hook=(hook or f"Згадується в {source}")[:180],
+            location=default_state or "Світ",
+            state_uk=default_state or "",
+            source=source,
+        ))
+
+    # 1) Рядки формату 'Король - Валеріан Грімвальд', 'Учитель до 14 - Корнеліус Абет(65 років) 1200зм/м'
+    for ln in str(text or "").splitlines():
+        s = _strip_obsidian_markup(ln).strip()
+        if not s or _is_scratchpad_noise_line(s):
+            continue
+        m_kv = re.match(
+            r"^(?:[-*•]\s*)?([А-ЯІЇЄҐ][А-Яа-яІіЇїЄєҐґ0-9\s]{1,28}?)\s*(?::|\s+[-–—]\s+)\s*"
+            r"([А-ЯІЇЄҐ][а-яіїєґ'’-]+(?:\s+(?:де|д['’]|фон|ван|аль|[А-ЯІЇЄҐ][а-яіїєґ'’-]+)){0,3})",
+            s,
+        )
+        if m_kv:
+            k_role = m_kv.group(1).strip()
+            v_name = m_kv.group(2).strip()
+            if re.search(rf"\b(?:{_TITLE_NPC_ROLES}|Учитель|Володар|Лідер|Голова)\b", k_role, re.IGNORECASE):
+                _add(v_name, k_role, s)
+                continue
+
+        # 2) Рядки 'Маркіза Астрід', 'Барон Ульріх' або у реченні 'Король Олден Тілбрід'
+        rx_title = re.compile(
+            rf"\b({_TITLE_NPC_ROLES})\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]+(?:\s+(?:де|д['’]|фон|ван|Аль|[А-ЯІЇЄҐ][а-яіїєґ'’-]+)){{0,2}})"
+        )
+        for mt in rx_title.finditer(s):
+            _add(mt.group(2), mt.group(1), s)
+    return npcs
+
+
+def _parse_aristocrat_tables(tables, state_uk, source="note.md"):
+    """Витягує правителя, міста/регіони та NPC із таблиць 'Аристократи.md'."""
+    npcs, burgs, provs = [], [], []
+    ruler_found = ""
+    for headers, rows in tables:
+        has_noble_col = any(
+            any(tok in h for tok in ("голова", "титул", "дім", "лорд", "лідер"))
+            for h in headers
+        )
+        if not has_noble_col or "місто" in headers:
+            continue
+        for row in rows:
+            head_val = next((row[h] for h in headers if any(t in h for t in ("голова", "титул", "лідер", "лорд"))), "")
+            house_val = next((row[h] for h in headers if "дім" in h or "родин" in h), "")
+            res_val = next((row[h] for h in headers if any(t in h for t in ("резиденц", "регіон", "володін"))), "")
+            pos_val = next((row[h] for h in headers if any(t in h for t in ("позиц", "характер", "сфера", "вплив"))), "")
+            head_clean, _ = _strip_parens_eng(head_val)
+            if not head_clean:
+                continue
+            m_t = re.match(rf"^({_TITLE_NPC_ROLES})\s+(.+)$", head_clean)
+            role = m_t.group(1) if m_t else (house_val or "Аристократ")
+            name = m_t.group(2) if m_t else head_clean
+            if not ruler_found and re.match(r"^(?:Король|Королева|Імператор|Імператриця|Князь)\b", head_clean, re.IGNORECASE):
+                ruler_found = name
+            res_clean, _ = _strip_parens_eng(res_val)
+            m_city = re.search(r"(?:Місто|Фортеця|Столиця)\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]+)", res_clean)
+            if m_city:
+                burgs.append(dict(uk=m_city.group(1), state=state_uk, source=source))
+            m_prov = re.search(r"(?:Землі|Регіон|Провінція|Півострів)\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]+)", res_clean)
+            if m_prov:
+                provs.append(dict(uk=m_prov.group(1), state=state_uk, governor_name=name, source=source))
+            npcs.append(dict(
+                name=name[:64],
+                role=role[:64],
+                faction=(house_val or state_uk or "Шляхта")[:80],
+                traits=[x for x in (house_val, res_clean[:40]) if x],
+                hook=(pos_val or res_clean or "Голова аристократичного дому")[:180],
+                location=(state_uk or res_clean or "Світ")[:80],
+                state_uk=(state_uk or "")[:80],
+                source=source,
+            ))
+    return ruler_found, npcs, burgs, provs
+
+
+def _extract_prose_entities(raw, default_state="", existing_states=None, existing_burgs=None, source="note.md"):
+    """Витягує явні згадки держав і міст із неструктурованого тексту за тригерними словами."""
+    st_out, bg_out = [], []
+    seen_s = {s.lower() for s in (existing_states or ())}
+    seen_b = {b.lower() for b in (existing_burgs or ())}
+    state_rx = re.compile(
+        r"\b(Велике\s+герцогство|Королівство|Імперія|Князівство|Герцогство|Республіка|Теократія)\s+"
+        r"([А-ЯІЇЄҐ][а-яіїєґ'’-]{2,22})"
+    )
+    city_rx = re.compile(
+        r"\b(?:місто|порт|фортеця|столиця|твердиня)\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]{2,22})"
+    )
+    for ln in str(raw or "").splitlines():
+        if _is_scratchpad_noise_line(ln):
+            continue
+        clean = _strip_obsidian_markup(ln)
+        for m in state_rx.finditer(clean):
+            form = m.group(1).strip()
+            root = m.group(2).strip(" .,:;")
+            if root.lower() in _NAME_STOP_WORDS or len(root) < 3:
+                continue
+            full = f"{form} {root}"
+            if full.lower() not in seen_s and root.lower() not in seen_s:
+                seen_s.add(full.lower())
+                seen_s.add(root.lower())
+                st_out.append(dict(uk=full, gov_text=form, source=source))
+        for m in city_rx.finditer(clean):
+            cname = m.group(1).strip(" .,:;")
+            if cname.lower() in _NAME_STOP_WORDS or cname.lower() in seen_b or cname.lower() in seen_s:
+                continue
+            seen_b.add(cname.lower())
+            b_rec = dict(uk=cname, source=source)
+            if default_state:
+                b_rec["state"] = default_state
+            if "порт " in m.group(0).lower():
+                b_rec["port"] = True
+            bg_out.append(b_rec)
+    return st_out, bg_out
+
+
+def parse_obsidian_markdown(text, filename="note.md", sim=None):
+    """Парсить довільну (навіть неструктуровану) нотатку Obsidian (.md) у структурований пакет даних."""
+    raw = str(text or "").replace("\r\n", "\n")
+    out = dict(
+        world_meta={}, states=[], burgs=[], provinces=[],
+        markers=[], goods=[], npcs=[], quests=[], summary={},
+    )
+    if not raw.strip():
+        return out
+
+    path_ctx = _infer_context_from_path(filename)
+    source_label = path_ctx["source"]
+
+    # Перевіряємо, чи це багатосекційна нотатка з кількома державами (### 1. «Королівство» Нулфод ...)
+    sub_matches = list(re.finditer(r"(?m)^###\s+(?:\d+\.\s*)?(.+)$", raw))
+    if len(sub_matches) >= 2:
+        sub_state_docs = []
+        for idx, m in enumerate(sub_matches):
+            sub_title = _strip_obsidian_markup(m.group(1))
+            start = m.end()
+            end = sub_matches[idx + 1].start() if idx + 1 < len(sub_matches) else len(raw)
+            body = raw[start:end].strip()
+            sub_low = (sub_title + " " + body[:240]).lower()
+            is_sub_state = (
+                any(w in sub_low for w in _STATE_HINT_WORDS)
+                and any(k in sub_low for k in ("столиц", "центральне місто", "населення", "тайли"))
+            )
+            if is_sub_state:
+                clean_title = re.sub(r'[«»"\']', "", sub_title).strip()
+                clean_title = re.sub(r"\s*\([^)]+\)\s*$", "", clean_title).strip()
+                sub_doc = parse_obsidian_markdown(
+                    f"# {clean_title}\n{body}",
+                    filename=f"{source_label}#{clean_title}",
+                    sim=sim,
+                )
+                sub_state_docs.append(sub_doc)
+        if len(sub_state_docs) >= 2:
+            merged_sub = _merge_parsed_obsidian(sub_state_docs)
+            for s in merged_sub["states"]:
+                if path_ctx["continent"] and not s.get("continent"):
+                    s["continent"] = path_ctx["continent"]
+                s["source"] = source_label
+            for bucket in ("burgs", "provinces", "npcs", "quests", "markers", "goods"):
+                for it in merged_sub[bucket]:
+                    it["source"] = source_label
+            return merged_sub
+
+    kv = _extract_markdown_kv(raw)
+    tables = _parse_markdown_tables(raw)
+    h1_m = re.search(r"(?m)^#\s+(.+)$|^###\s+(.+)$", raw)
+    if h1_m:
+        title_raw = (h1_m.group(1) or h1_m.group(2) or "").strip()
+    elif path_ctx["is_generic_stem"] and path_ctx["folder_state"]:
+        title_raw = path_ctx["folder_state"]
+    else:
+        title_raw = path_ctx["stem"]
+
+    # Якщо заголовок у родовому відмінку («Аристократія та Лорди Королівства Тілбрід») -> називний («Королівство Тілбрід»)
+    m_arist = re.search(
+        r"\b(Королівства|Імперії|Князівства|Герцогства|Республіки|Теократії)\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]+)",
+        title_raw,
+        re.IGNORECASE,
+    )
+    if m_arist:
+        nom_map = {
+            "королівства": "Королівство",
+            "імперії": "Імперія",
+            "князівства": "Князівство",
+            "герцогства": "Герцогство",
+            "республіки": "Республіка",
+            "теократії": "Теократія",
+        }
+        form_word = nom_map.get(m_arist.group(1).lower(), m_arist.group(1))
+        title_raw = f"{form_word} {m_arist.group(2)}"
+
+    title_uk, title_eng = _strip_parens_eng(title_raw)
+    title_low = title_uk.lower()
+
+    # Метадані світу (рік, ера, назва світу)
+    yr_m = re.search(r"\b(\d{3,4})\s*рік\b", raw, re.IGNORECASE)
+    if yr_m:
+        out["world_meta"]["year"] = int(yr_m.group(1))
+    era_m = re.search(r"\b(Ера\s+[А-Яа-яІіЇїЄєҐґ'-]+)", raw)
+    if era_m:
+        out["world_meta"]["era"] = era_m.group(1).strip()
+    if kv.get("світ"):
+        out["world_meta"]["world_name"] = kv["світ"]
+    elif raw.lstrip().startswith("Ферія\n"):
+        out["world_meta"]["world_name"] = "Ферія"
+
+    cap_key_val = (
+        kv.get("столиця") or kv.get("центральне місто")
+        or kv.get("центральне місто-вузол") or kv.get("центр") or ""
+    )
+    gov_key_val = kv.get("форма правління") or kv.get("устрій") or kv.get("тип правління") or ""
+
+    has_arist_table = any(
+        any("голова" in h or "титул" in h or "дім" in h for h in hdrs) and "місто" not in hdrs
+        for hdrs, _ in tables
+    )
+    has_state_fields = bool(
+        kv.get("state_id") or cap_key_val or gov_key_val
+        or kv.get("головні міста") or kv.get("головні провінції та міста")
+        or kv.get("найбільші аристократичні сім'ї")
+        or any(title_low.startswith(p) or p in title_low for p in _STATE_HINT_WORDS)
+        or (path_ctx["is_generic_stem"] and path_ctx["folder_state"] and not path_ctx["is_cap_file"])
+        or has_arist_table
+    )
+    has_city_fields = bool(
+        (not has_state_fields or path_ctx["is_cap_file"]) and (
+            path_ctx["is_cap_file"]
+            or kv.get("належність") or kv.get("держава") or kv.get("координати карти")
+            or kv.get("герб міста") or kv.get("військовий гарнізон")
+            or re.search(r"(?im)^##+[^\n]*(?:Райони|Міста|Ярус)", raw)
+            or (path_ctx["folder_state"] and path_ctx["folder_state"].lower() != title_low and not path_ctx["is_generic_stem"])
+        )
+    )
+
+    lore_snippet = _extract_lore_text(raw)
+    raw_goods, craft_goods = _detect_goods_in_text(raw)
+    coords_x, coords_y = _parse_xy_coords(kv.get("координати карти") or raw)
+
+    # 1) Парсинг паспорта / нотатки Держави
+    if has_state_fields and title_uk and not path_ctx["is_cap_file"]:
+        gov_val = gov_key_val
+        if not gov_val:
+            for p in _STATE_HINT_WORDS:
+                if title_low.startswith(p):
+                    gov_val = title_uk.split()[0]
+                    break
+        cap_name, _ = _strip_parens_eng(cap_key_val)
+        cap_name = re.sub(r",.*$", "", cap_name).strip()
+        ruler_name = kv.get("правитель") or kv.get("імператор") or kv.get("король") or ""
+        if not ruler_name:
+            lead_m = re.search(r"(?im)\*\*Лідер:\*\*\s*([^\n]+)", raw)
+            if lead_m:
+                ruler_name, _ = _strip_parens_eng(lead_m.group(1).split(",")[0])
+        pop_k = _parse_pop_k(kv.get("населення") or "")
+        st_rec = dict(uk=kv.get("назва_укр") or title_uk, source=source_label)
+        if title_eng:
+            st_rec["name"] = title_eng
+        if gov_val:
+            st_rec["gov_text"] = gov_val
+        if path_ctx["continent"]:
+            st_rec["continent"] = path_ctx["continent"]
+        if cap_name and cap_name != "—":
+            st_rec["capital_name"] = cap_name
+        if ruler_name and ruler_name != "—":
+            st_rec["ruler_name"] = _strip_parens_eng(ruler_name)[0]
+        if kv.get("валюта") and kv["валюта"] != "—":
+            st_rec["coins"] = kv["валюта"]
+        if kv.get("культура"):
+            st_rec["culture_name"] = _strip_parens_eng(kv["культура"])[0]
+        if kv.get("релігія"):
+            st_rec["religion_name"] = _strip_parens_eng(kv["релігія"])[0]
+        if kv.get("казна") or kv.get("скарбниця"):
+            tr_m = re.search(r"\d+(?:\.\d+)?", str(kv.get("казна") or kv.get("скарбниця")))
+            if tr_m:
+                st_rec["treasury"] = float(tr_m.group(0))
+        if pop_k is not None:
+            st_rec["pop_k"] = pop_k
+        if lore_snippet:
+            st_rec["lore"] = lore_snippet
+        out["states"].append(st_rec)
+
+        # Провінції та міста зі списків держави
+        prov_src = ""
+        for k_p, v_p in kv.items():
+            if k_p.startswith("провінц"):
+                prov_src = v_p
+                break
+        for p_name in _split_list_items(prov_src):
+            out["provinces"].append(dict(uk=p_name, state=st_rec["uk"], source=source_label))
+
+        cities_src = kv.get("головні міста") or kv.get("головні провінції та міста") or ""
+        city_names = _split_list_items(cities_src)
+        if cap_name and cap_name != "—" and cap_name not in city_names:
+            city_names.insert(0, cap_name)
+        for c_name in city_names:
+            out["burgs"].append(dict(
+                uk=c_name,
+                state=st_rec["uk"],
+                capital=(bool(cap_name) and c_name.lower() == cap_name.lower()),
+                port=("порт" in raw.lower() and c_name.lower() in raw.lower()),
+                source=source_label,
+            ))
+
+        # Таблиці міст, провінцій та аристократів всередині нотатки держави
+        seen_burgs = {b["uk"].lower(): b for b in out["burgs"]}
+        seen_provs = {p["uk"].lower(): p for p in out["provinces"]}
+        for headers, rows in tables:
+            if "місто" in headers:
+                for row in rows:
+                    c_uk, _ = _strip_parens_eng(row.get("місто") or "")
+                    if not c_uk:
+                        continue
+                    b_rec = seen_burgs.get(c_uk.lower())
+                    if b_rec is None:
+                        b_rec = dict(uk=c_uk, state=st_rec["uk"], source=source_label)
+                        out["burgs"].append(b_rec)
+                        seen_burgs[c_uk.lower()] = b_rec
+                    b_pop = _parse_pop_k(row.get("населення") or "")
+                    if b_pop is not None:
+                        b_rec["pop"] = b_pop
+                    feats = (row.get("особливості") or "").lower()
+                    if "столиц" in feats:
+                        b_rec["capital"] = True
+                    if "порт" in feats:
+                        b_rec["port"] = True
+                    if "мур" in feats:
+                        b_rec["walls"] = True
+            elif "провінція" in headers:
+                for row in rows:
+                    p_uk, _ = _strip_parens_eng(row.get("провінція") or "")
+                    if not p_uk:
+                        continue
+                    pr_rec = seen_provs.get(p_uk.lower())
+                    if pr_rec is None:
+                        pr_rec = dict(uk=p_uk, state=st_rec["uk"], source=source_label)
+                        out["provinces"].append(pr_rec)
+                        seen_provs[p_uk.lower()] = pr_rec
+                    if row.get("намісник") and row["намісник"] != "—":
+                        pr_rec["governor_name"] = row["намісник"]
+                    if row.get("спеціалізація") and row["спеціалізація"] != "—":
+                        pr_rec["specialty"] = row["спеціалізація"]
+                    if row.get("лояльність"):
+                        lm = re.search(r"\d+", row["лояльність"])
+                        if lm:
+                            pr_rec["loyalty"] = int(lm.group(0))
+
+        # Таблиця аристократії («Дім | Голова роду та титул | Резиденція / Регіон»)
+        ar_ruler, ar_npcs, ar_burgs, ar_provs = _parse_aristocrat_tables(tables, st_rec["uk"], source=source_label)
+        if ar_ruler and not st_rec.get("ruler_name"):
+            st_rec["ruler_name"] = ar_ruler
+        out["npcs"].extend(ar_npcs)
+        for ab in ar_burgs:
+            if ab["uk"].lower() not in seen_burgs:
+                seen_burgs[ab["uk"].lower()] = ab
+                out["burgs"].append(ab)
+        for ap in ar_provs:
+            if ap["uk"].lower() not in seen_provs:
+                seen_provs[ap["uk"].lower()] = ap
+                out["provinces"].append(ap)
+
+    # Нумеровані списки держав/автономій: '1. **Кре (Grand Duchy of Cre):** Центр Бландфорд (*Blandford*), населення ~58,500'
+    for ln in raw.splitlines():
+        m_num = re.match(r"^\s*\d+\.\s+\*\*([^*]+)\*\*\s*(?:[:—–-]\s*(.+))?$", ln)
+        if not m_num:
+            continue
+        head_clean, head_eng = _strip_parens_eng(m_num.group(1).rstrip(":"))
+        tail = _strip_obsidian_markup(m_num.group(2) or "")
+        if not (re.search(r"(?:Duchy|Kingdom|Empire|Republic|Diocese|Місто|Королівство)", m_num.group(1), re.IGNORECASE)
+                or re.search(r"\b(?:Центр|Столиця)\s+[А-ЯІЇЄҐ]", tail)):
+            continue
+        st_item = dict(uk=head_clean, source=source_label)
+        if head_eng:
+            st_item["name"] = head_eng
+        if path_ctx["continent"]:
+            st_item["continent"] = path_ctx["continent"]
+        npop = _parse_pop_k(tail)
+        if npop is not None:
+            st_item["pop_k"] = npop
+        m_cen = re.search(r"(?:Центр|Столиця)\s+([А-ЯІЇЄҐ][а-яіїєґ'’-]+)", tail)
+        if m_cen:
+            st_item["capital_name"] = m_cen.group(1)
+            out["burgs"].append(dict(
+                uk=m_cen.group(1),
+                state=head_clean,
+                capital=True,
+                port=("порт" in raw.lower()),
+                pop=npop or 10.0,
+                source=source_label,
+            ))
+        out["states"].append(st_item)
+
+    # 2) Парсинг нотатки окремого Міста / Фортеці
+    state_ctx = ""
+    if has_city_fields and title_uk:
+        owner_raw = kv.get("належність") or kv.get("держава") or path_ctx["folder_state"] or ""
+        owner_clean, _ = _strip_parens_eng(owner_raw.split("(")[0].strip())
+        state_ctx = owner_clean
+        b_pop = _parse_pop_k(kv.get("населення") or "") or 8.0
+        low_raw = raw.lower()
+        b_rec = dict(
+            uk=title_uk,
+            name=title_eng or title_uk,
+            state=owner_clean,
+            pop=b_pop,
+            capital=bool(path_ctx["is_cap_file"] or "столиця держави" in low_raw),
+            port=bool(re.search(r"\b(?:порт|пристань|гавань)\b", low_raw) and "безпечної гавані" not in low_raw),
+            walls=bool(re.search(r"цитадел|фортец|бастіон|мури|брама|гарнізон", low_raw)),
+            create_market=True,
+            source=source_label,
+        )
+        if coords_x is not None and coords_y is not None:
+            b_rec["x"] = coords_x
+            b_rec["y"] = coords_y
+        if raw_goods:
+            b_rec["raw"] = raw_goods
+        if craft_goods:
+            b_rec["crafts"] = craft_goods
+        if lore_snippet:
+            b_rec["lore"] = lore_snippet
+        out["burgs"].append(b_rec)
+        if owner_clean and not any(s.get("uk", "").lower() == owner_clean.lower() for s in out["states"]):
+            out["states"].append(dict(uk=owner_clean, source=source_label))
+        for mk in _extract_obsidian_markers(raw, coords_x, coords_y, context_name=title_uk):
+            mk["source"] = source_label
+            out["markers"].append(mk)
+    elif has_state_fields:
+        state_ctx = out["states"][0]["uk"] if out["states"] else title_uk
+    elif path_ctx["folder_state"]:
+        state_ctx = path_ctx["folder_state"]
+
+    # 2б) Згадки держав та міст у неструктурованій прозі (тригерні слова)
+    prose_states, prose_burgs = _extract_prose_entities(
+        raw,
+        default_state=state_ctx or (out["states"][0]["uk"] if out["states"] else ""),
+        existing_states=[s.get("uk") for s in out["states"]],
+        existing_burgs=[b.get("uk") for b in out["burgs"]],
+        source=source_label,
+    )
+    out["states"].extend(prose_states)
+    out["burgs"].extend(prose_burgs)
+
+    # 3) Таблиці кастомних товарів
+    for headers, rows in tables:
+        if "товар" in headers and ("база" in headers or "ціна" in headers):
+            for row in rows:
+                g_name, _ = _strip_parens_eng(row.get("товар") or "")
+                p_m = re.search(r"\d+(?:\.\d+)?", row.get("база") or row.get("ціна") or "")
+                if g_name and p_m and len(g_name) >= 2:
+                    existing_uk = {str(v).lower() for v in (getattr(LD, "GOODS_UK", {}) or {}).values()}
+                    if g_name.lower() not in existing_uk:
+                        out["goods"].append(dict(name=g_name[:48], kind="raw", value=float(p_m.group(0)), source=source_label))
+
+    # 4) NPC (структуровані + титуловані з вільного тексту) та квестові зачіпки
+    seen_npc_names = {str(n.get("name") or "").lower() for n in out["npcs"]}
+    for npc_list in (
+        _extract_obsidian_npcs(raw, default_state=state_ctx or title_uk),
+        _extract_titled_npcs(raw, default_state=state_ctx or title_uk, source=source_label),
+    ):
+        for n in npc_list:
+            nk = str(n.get("name") or "").lower()
+            if nk and nk not in seen_npc_names:
+                seen_npc_names.add(nk)
+                n.setdefault("source", source_label)
+                out["npcs"].append(n)
+    for q in _extract_obsidian_quests(raw, default_loc=title_uk, default_state=state_ctx or title_uk):
+        q["source"] = source_label
+        out["quests"].append(q)
+
+    out["summary"] = {
+        k: len(out[k]) for k in ("states", "burgs", "provinces", "markers", "goods", "npcs", "quests")
+    }
+    return out
+
+
+def _merge_parsed_obsidian(docs):
+    """Об'єднує результати парсингу кількох нотаток Obsidian без дублікатів."""
+    merged = dict(
+        world_meta={}, states=[], burgs=[], provinces=[],
+        markers=[], goods=[], npcs=[], quests=[], summary={},
+    )
+    st_idx, bg_idx, pr_idx = {}, {}, {}
+    mk_seen, gd_seen, npc_seen, q_seen = set(), set(), set(), set()
+
+    def _merge_dict(dst, src):
+        for k, v in src.items():
+            if v not in (None, "", [], {}):
+                if k not in dst or dst[k] in (None, "", [], {}):
+                    dst[k] = v
+                elif k == "lore" and len(str(v)) > len(str(dst[k])):
+                    dst[k] = v
+
+    for doc in docs:
+        if not isinstance(doc, dict):
+            continue
+        for k, v in (doc.get("world_meta") or {}).items():
+            if v and k not in merged["world_meta"]:
+                merged["world_meta"][k] = v
+        for s in doc.get("states") or []:
+            key = str(s.get("uk") or s.get("name") or "").strip().lower()
+            if not key:
+                continue
+            if key in st_idx:
+                _merge_dict(st_idx[key], s)
+            else:
+                cp = dict(s)
+                st_idx[key] = cp
+                merged["states"].append(cp)
+        for b in doc.get("burgs") or []:
+            key = str(b.get("uk") or b.get("name") or "").strip().lower()
+            if not key:
+                continue
+            if key in bg_idx:
+                _merge_dict(bg_idx[key], b)
+            else:
+                cp = dict(b)
+                bg_idx[key] = cp
+                merged["burgs"].append(cp)
+        for pr in doc.get("provinces") or []:
+            key = str(pr.get("uk") or pr.get("name") or "").strip().lower()
+            if not key:
+                continue
+            if key in pr_idx:
+                _merge_dict(pr_idx[key], pr)
+            else:
+                cp = dict(pr)
+                pr_idx[key] = cp
+                merged["provinces"].append(cp)
+        for mk in doc.get("markers") or []:
+            key = str(mk.get("name") or "").strip().lower()
+            if key and key not in mk_seen:
+                mk_seen.add(key)
+                merged["markers"].append(dict(mk))
+        for gd in doc.get("goods") or []:
+            key = str(gd.get("name") or "").strip().lower()
+            if key and key not in gd_seen:
+                gd_seen.add(key)
+                merged["goods"].append(dict(gd))
+        for npc in doc.get("npcs") or []:
+            key = str(npc.get("name") or "").strip().lower()
+            if key and key not in npc_seen:
+                npc_seen.add(key)
+                merged["npcs"].append(dict(npc))
+        for q in doc.get("quests") or []:
+            key = str(q.get("title") or "").strip().lower()
+            if key and key not in q_seen:
+                q_seen.add(key)
+                merged["quests"].append(dict(q))
+
+    merged["summary"] = {
+        k: len(merged[k]) for k in ("states", "burgs", "provinces", "markers", "goods", "npcs", "quests")
+    }
+    return merged
+
+
+def scan_obsidian_vault(vault_path=None, sim=None, max_files=150):
+    """Сканує сховище Obsidian (.md файли) і збирає структуровану інформацію світу."""
+    vault = str(vault_path or "").strip()
+    if not vault:
+        vault = DEFAULT_USER_VAULT if os.path.isdir(DEFAULT_USER_VAULT) else DEFAULT_VAULT
+    if not os.path.isdir(vault):
+        raise ValueError(f"Папку сховища Obsidian не знайдено: {vault}")
+
+    docs = []
+    scanned = 0
+    skip_dirs = {".obsidian", ".trash", "Foundry_Imports", "node_modules", ".git"}
+    for root, dirs, files in os.walk(vault):
+        dirs[:] = [d for d in sorted(dirs) if d not in skip_dirs and not d.startswith(".")]
+        for fn in sorted(files):
+            if not fn.lower().endswith(".md"):
+                continue
+            fpath = os.path.join(root, fn)
+            if not _within(vault, fpath):
+                continue
+            try:
+                if os.path.getsize(fpath) > 512 * 1024:
+                    continue
+                with open(fpath, encoding="utf-8") as f:
+                    txt = f.read()
+            except (OSError, UnicodeError):
+                continue
+            rel_path = os.path.relpath(fpath, vault)
+            docs.append(parse_obsidian_markdown(txt, filename=rel_path, sim=sim))
+            scanned += 1
+            if scanned >= max_files:
+                break
+        if scanned >= max_files:
+            break
+
+    res = _merge_parsed_obsidian(docs)
+    res["vault"] = os.path.abspath(vault)
+    res["files_scanned"] = scanned
+    return res
+
+
+def _match_existing_state_id(sim, state_name):
+    """Шукає існуючу державу за повною назвою або коренем без форми правління."""
+    q = str(state_name or "").strip().lower()
+    if not q:
+        return None
+    q_stem = _STATE_PREFIX_RE.sub("", q).strip()
+    for sid, st in sim.states.items():
+        cand_uk = str(st.get("uk") or "").strip().lower()
+        cand_nm = str(st.get("name") or "").strip().lower()
+        if q in (cand_uk, cand_nm):
+            return sid
+        if q_stem and q_stem == _STATE_PREFIX_RE.sub("", cand_uk).strip():
+            return sid
+    return None
+
+
+def apply_obsidian_import(sim, parsed, geo_path=None, overrides_path=None, include=None):
+    """Застосовує витягнуті з Obsidian дані у живий світ і журнал симуляції."""
+    from . import map_builder as MB
+
+    if not isinstance(parsed, dict):
+        raise ValueError("Очікується словник розпарсених даних Obsidian")
+    inc = set(include) if isinstance(include, (list, tuple, set)) else {
+        "meta", "goods", "states", "burgs", "provinces", "markers", "npcs", "quests"
+    }
+
+    payload = {}
+    if "meta" in inc and isinstance(parsed.get("world_meta"), dict):
+        wm = parsed["world_meta"]
+        meta_out = {k: wm[k] for k in ("world_name", "era") if wm.get(k)}
+        if meta_out:
+            payload["meta"] = meta_out
+        if wm.get("year"):
+            try:
+                sim.w.setdefault("date", {})["year"] = int(wm["year"])
+            except (TypeError, ValueError):
+                pass
+
+    if "goods" in inc and parsed.get("goods"):
+        payload["goods"] = list(parsed["goods"])
+
+    # Нечітке зіставлення назв держав із наявними у sim.states
+    alias_to_real = {}
+    states_payload = []
+    if "states" in inc:
+        for s in parsed.get("states") or []:
+            if not isinstance(s, dict):
+                continue
+            sc = dict(s)
+            matched_sid = _match_existing_state_id(sim, sc.get("uk") or sc.get("name"))
+            if matched_sid is not None:
+                sc["id"] = matched_sid
+                alias_to_real[str(sc.get("uk") or "").lower()] = sim.states[matched_sid]["uk"]
+            states_payload.append(sc)
+        if states_payload:
+            payload["states"] = states_payload
+
+    mw = float(sim.w.get("meta", {}).get("width") or 1652.0)
+    mh = float(sim.w.get("meta", {}).get("height") or 924.0)
+
+    if "burgs" in inc and parsed.get("burgs"):
+        existing_burgs_low = {str(bb.get("uk") or "").strip().lower() for bb in sim.burgs.values()}
+        burgs_payload = []
+        for idx, b in enumerate(parsed["burgs"]):
+            if not isinstance(b, dict):
+                continue
+            bc = dict(b)
+            st_ref = str(bc.get("state") or "").strip()
+            if st_ref:
+                mapped_sid = _match_existing_state_id(sim, st_ref)
+                if mapped_sid is not None:
+                    bc["state"] = mapped_sid
+                elif st_ref.lower() in alias_to_real:
+                    bc["state"] = alias_to_real[st_ref.lower()]
+            b_low = str(bc.get("uk") or bc.get("name") or "").strip().lower()
+            if ("x" not in bc or "y" not in bc) and b_low not in existing_burgs_low:
+                # Лише для нових міст без координат розставляємо точки навколо столиці держави
+                sid_hint = bc.get("state") if isinstance(bc.get("state"), int) else _match_existing_state_id(sim, st_ref)
+                cap_b = sim.burgs.get(sim.states.get(sid_hint, {}).get("capital")) if sid_hint in sim.states else None
+                cx = float(cap_b["x"]) if cap_b else mw * 0.5
+                cy = float(cap_b["y"]) if cap_b else mh * 0.5
+                ang = (idx * 2.39996)
+                dist = 32.0 + (idx % 5) * 14.0
+                bc["x"] = round(max(20.0, min(mw - 20.0, cx + math.cos(ang) * dist)), 1)
+                bc["y"] = round(max(20.0, min(mh - 20.0, cy + math.sin(ang) * dist)), 1)
+            burgs_payload.append(bc)
+        if burgs_payload:
+            payload["burgs"] = burgs_payload
+
+    if "provinces" in inc and parsed.get("provinces"):
+        provs_payload = []
+        for pr in parsed["provinces"]:
+            if not isinstance(pr, dict):
+                continue
+            pc = dict(pr)
+            st_ref = str(pc.get("state") or "").strip()
+            if st_ref:
+                mapped_sid = _match_existing_state_id(sim, st_ref)
+                if mapped_sid is not None:
+                    pc["state"] = mapped_sid
+            provs_payload.append(pc)
+        if provs_payload:
+            payload["provinces"] = provs_payload
+
+    if "markers" in inc and parsed.get("markers"):
+        payload["markers"] = list(parsed["markers"])
+
+    counts = collections.Counter()
+    if payload:
+        res_imp = MB.import_custom_data(sim, payload, geo_path=geo_path)
+        if res_imp.get("error"):
+            return res_imp
+        counts.update(res_imp.get("counts") or {})
+
+    # Дозаписуємо культуру, релігію, правителя та лор у державах/містах
+    for s in states_payload:
+        sid = s.get("id") or _match_existing_state_id(sim, s.get("uk") or s.get("name"))
+        if sid in sim.states:
+            st = sim.states[sid]
+            if s.get("culture_name"):
+                st["culture_name"] = str(s["culture_name"])[:64]
+            if s.get("religion_name"):
+                st["religion_name"] = str(s["religion_name"])[:64]
+            if s.get("lore"):
+                st["lore"] = str(s["lore"])[:1200]
+            if s.get("ruler_name"):
+                st.setdefault("ruler", {})["name"] = str(s["ruler_name"])[:80]
+
+    for b in parsed.get("burgs") or []:
+        if not isinstance(b, dict) or not b.get("lore"):
+            continue
+        b_low = str(b.get("uk") or "").strip().lower()
+        for bb in sim.burgs.values():
+            if str(bb.get("uk") or "").strip().lower() == b_low:
+                bb["lore"] = str(b["lore"])[:1200]
+                break
+
+    if "npcs" in inc and parsed.get("npcs"):
+        store_npcs = sim.w.setdefault("custom_npcs", [])
+        if not isinstance(store_npcs, list):
+            store_npcs = []
+            sim.w["custom_npcs"] = store_npcs
+        by_nm = {str(n.get("name") or "").strip().lower(): n for n in store_npcs if isinstance(n, dict)}
+        for npc in parsed["npcs"]:
+            if not isinstance(npc, dict) or not npc.get("name"):
+                continue
+            key = str(npc["name"]).strip().lower()
+            if key in by_nm:
+                by_nm[key].update(npc)
+            else:
+                cp = dict(npc)
+                store_npcs.append(cp)
+                by_nm[key] = cp
+                counts["npcs"] += 1
+
+    if "quests" in inc and parsed.get("quests"):
+        store_q = sim.w.setdefault("custom_quests", [])
+        if not isinstance(store_q, list):
+            store_q = []
+            sim.w["custom_quests"] = store_q
+        by_title = {str(q.get("title") or "").strip().lower(): q for q in store_q if isinstance(q, dict)}
+        for q in parsed["quests"]:
+            if not isinstance(q, dict) or not q.get("title"):
+                continue
+            key = str(q["title"]).strip().lower()
+            if key in by_title:
+                by_title[key].update(q)
+            else:
+                cp = dict(q)
+                store_q.append(cp)
+                by_title[key] = cp
+                counts["quests"] += 1
+
+    total = sum(counts.values())
+    sim.log("gm", f"Імпортовано дані з нотаток Obsidian (елементів: {total}).", sev=2)
+    return dict(
+        ok=True,
+        counts=dict(counts),
+        message=f"Імпортовано з Obsidian: {total} елементів.",
     )

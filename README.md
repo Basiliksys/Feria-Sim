@@ -2,13 +2,23 @@
 
 Симуляція економіки, геополітики та подій для настільно-рольових кампаній **D&D** із підтримкою карт **[Azgaar Fantasy Map Generator](https://azgaar.github.io/Fantasy-Map-Generator/)** (`.map`, `.map.gz`, `.json`), інтерактивною веб-панеллю, CLI та експортом нотаток до **Obsidian**.
 
-Працює на **Python 3.12+** на стандартній бібліотеці — без обов'язкових сторонніх залежностей. За бажанням можна встановити опціональні прискорювачі (`pip install -e .[all]`): `orjson`, `numpy`, `lxml`, `shapely`, `pydantic`, `pytest`, `ruff` (див. [pyproject.toml](pyproject.toml)).
+Працює на **Python 3.12+** на стандартній бібліотеці — без обов'язкових сторонніх залежностей. За бажанням можна встановити опціональні прискорювачі та бібліотеки для розпізнавання скрінів (`pip install -e ".[all]"`): `orjson`, `numpy`, `lxml`, `shapely`, `Pillow`, `opencv-python`, `pydantic`, `pytest`, `ruff` (див. [pyproject.toml](pyproject.toml)).
 
 Для ШІ-агентів та розробників див. [AGENTS.md](AGENTS.md) і [docs/AI_CONTEXT.md](docs/AI_CONTEXT.md).
 
 ---
 
+## Легкий сетап і запуск в 1 клік (Windows)
+
+- **Повне встановлення залежностей, OCR та світу**: запустіть `setup_feria.bat` (подвійним кліком) або команду `python -m feria_sim setup`.
+- **Щоденний запуск веб-панелі**: запустіть `start_feria.bat` — скрипт автоматично перевірить наявність світу і за потреби завантажить український пакет Tesseract (`ukr.traineddata`) у `save/tessdata/` **без прав адміністратора**, після чого відкриє `http://127.0.0.1:8765/`.
+- **Без попереднього `init`**: при запуску `python -m feria_sim serve` або `python -m feria_sim init` (без `--map`), якщо світ ще не створено, він ініціалізується автоматично.
+
+---
+
 ## Основні можливості
+
+- **Конструктор власних світів і «Скрін → Світ» ([`feria_sim/map_builder.py`](feria_sim/map_builder.py), [`feria_sim/image_mapper.py`](feria_sim/image_mapper.py))**: створення процедурних світів або чистого полотна з нуля, інтерактивний 10-кроковий гайд у панелі, малювання континентів/озер/річок, власні товари/держави/міста/шляхи, а також імпорт світу зі скріншота політичної карти (`Ctrl+V` / файл) із локальним OCR (`ukr+eng`) та збереженням скріна як прозорої підложки.
 
 - **Економічне ядро ([`feria_sim/engine.py`](feria_sim/engine.py), [`feria_sim/worldgen.py`](feria_sim/worldgen.py))**: 71 товар, динамічний вибір рецептів за цінами, видобуток за біомами й родовищами, міжринкова торгівля з обмеженим капіталом і захистом від перепродажу, пружний попит, сезонність, обмежена ємність середовища та калібрування економіки на будь-якій карті.
 - **Налаштування й паки вмісту ([`data/content_pack.json`](data/content_pack.json))**: ключі `world.config` (`price_elasticity`, `carry_cap`, `tech_cap`, `tech_decay`, `max_events_per_month`, `event_scale_by_size`, `neighbor_drift`, `army_recovery_rate`, `trade_budget_factor`, `guild_invest_rate`, `demand_elasticity_enabled`, `dynamic_recipes`, `capital_constraint`), ваги подій і перевизначення товарів за ID.

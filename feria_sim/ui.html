@@ -202,7 +202,7 @@
   .guide-step-pill.active { border-color: var(--brass-bright); background: rgba(197,155,87,0.22); color: #fff6e0; font-weight: 600; }
   .guide-step-pill.done { border-color: rgba(104,163,123,0.55); color: var(--good); }
   .guide-dock {
-    position: fixed; right: 18px; bottom: 18px; width: min(470px, calc(100vw - 28px)); z-index: 45;
+    position: fixed; right: 18px; bottom: 18px; width: min(510px, calc(100vw - 28px)); max-height: 86vh; overflow-y: auto; z-index: 45;
     background: linear-gradient(180deg, #132033 0%, #09111b 100%);
     border: 1px solid var(--brass); border-top: 3px solid var(--brass-bright); border-radius: 5px;
     padding: 13px 15px; box-shadow: 0 20px 50px rgba(0,0,0,0.78); display: none;
@@ -210,6 +210,12 @@
   .guide-dock.paused { width: auto; max-width: calc(100vw - 28px); padding: 8px 12px; border-top-width: 2px; }
   .guide-progress { height: 4px; background: rgba(231,222,200,0.12); border-radius: 2px; overflow: hidden; margin: 7px 0 9px; }
   .guide-progress > div { height: 100%; background: linear-gradient(90deg, var(--verdigris-bright), var(--brass-bright)); transition: width .2s ease; }
+  .guide-checklist { margin: 7px 0; padding: 6px 10px 6px 24px; background: rgba(6,10,16,0.45); border: 1px solid var(--rule); border-radius: 3px; font-size: 12.2px; line-height: 1.45; color: var(--parchment); }
+  .guide-checklist li { margin: 2px 0; }
+  .guide-details { margin: 7px 0; padding: 6px 10px; background: rgba(6,10,16,0.38); border: 1px solid var(--rule); border-radius: 3px; font-size: 12px; color: var(--parchment-dim); }
+  .guide-details summary { cursor: pointer; color: var(--brass); font-weight: 600; user-select: none; }
+  .guide-details[open] summary { margin-bottom: 5px; }
+  .guide-setup-box { padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--verdigris-bright); border-left: 3px solid var(--brass-bright); border-radius: 3px; background: rgba(15,29,43,0.75); font-size: 12.5px; }
   .guide-tip-box { margin: 8px 0; padding: 7px 10px; border-left: 2px solid var(--verdigris-bright); background: rgba(43,110,98,0.14); border-radius: 2px; font-size: 12px; color: var(--parchment); }
   .guide-section { padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--rule); border-left: 3px solid var(--brass); border-radius: 3px; background: rgba(6,10,16,0.5); }
   .quest-card, .npc-card, .war-card, .scene-box {
@@ -298,6 +304,7 @@
               <label><input type="checkbox" id="chk-routes" checked onchange="drawMap()"> Шляхи</label>
               <label><input type="checkbox" id="chk-party" checked onchange="drawMap()"> Партія</label>
               <label><input type="checkbox" id="chk-labels" checked onchange="drawMap()"> Назви</label>
+              <label id="bg-img-ctrl" style="display:none"><input type="checkbox" id="chk-bg-img" checked onchange="drawMap()"> Підложка <input id="rng-bg-alpha" type="range" min="0.1" max="0.95" step="0.05" value="0.45" style="width:54px;vertical-align:middle" oninput="drawMap()" title="Прозорість вихідного скріна"></label>
               <button onclick="openGmMapMode()" title="Увімкнути шар неруйнівних GM-нотаток і правок">✎ GM-шар</button>
               <button id="btn-map-edit" onclick="toggleMapEditor()">🛠 Редактор</button>
               <button onclick="resetView()">Скинути зум</button>
@@ -801,9 +808,73 @@
         </span>
       </h3>
       <div class="muted" id="gb-summary" style="font-size:12.5px">
-        Гайд проведе вас через усі 8 етапів створення власної карти: від вибору шаблону й малювання континентів до налаштування держав, міст, провінцій, доріг, власних товарів і тестування економіки. Ви можете в будь-який момент поставити його на паузу чи зупинити.
+        Детальний гід проведе вас через усі 10 етапів створення світу: від 1-клік налаштування OCR і перенесення карти зі скріна або з нуля — до рельєфу, держав, міст, провінцій, власних товарів, живих правок ГМ та D&D-інструментів за столом. Ви можете в будь-який момент поставити його на паузу чи зупинити.
       </div>
       <div class="guide-steps-strip" id="gb-steps-strip"></div>
+    </div>
+
+    <div id="card-builder-image" class="card featured" style="margin-bottom:14px">
+      <h3>🖼 Створити світ зі скріна карти (Контури + Tesseract OCR)
+        <span class="builder-actions" style="flex-wrap:wrap">
+          <span id="img-tess-badge" class="tag">Перевірка OCR…</span>
+          <button id="btn-setup-ocr" onclick="setupOcrFromUI()" title="Встановити Tesseract (Windows) та завантажити ukr.traineddata без прав адміністратора">⚙ Авто-налаштування OCR (ukr+eng)</button>
+        </span>
+      </h3>
+      <div id="img-tess-warn" style="display:none;margin-bottom:10px;padding:8px 10px;border:1px solid var(--oxblood);border-left:3px solid var(--bad);background:rgba(124,45,57,0.18);border-radius:3px;font-size:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <span><b>⚠ Потрібне налаштування Tesseract OCR.</b> Натисніть кнопку праворуч або виконайте <code>python -m feria_sim setup</code> — система автоматично завантажить український пакет <code>ukr.traineddata</code> у <code>save/tessdata/</code> без прав адміністратора.</span>
+          <button class="primary" onclick="setupOcrFromUI()">⚙ Налаштувати зараз</button>
+        </div>
+      </div>
+      <div class="grid g2-even">
+        <div>
+          <div id="img-dropzone" class="dropzone" style="margin:0 0 8px;padding:16px" onclick="document.getElementById('img-map-in').click()">
+            <b>Перетягніть скрін карти, оберіть файл або натисніть <code>Ctrl+V</code></b>
+            <div class="muted" id="img-file-label" style="margin-top:4px">Формати: .png, .jpg, .webp (Azgaar, Inkarnate, Wonderdraft, Fantasy Map Simulator)</div>
+            <input id="img-map-in" type="file" accept=".png,.jpg,.jpeg,.webp" style="display:none" onchange="onImgMapFilePicked(this.files[0])">
+          </div>
+          <div class="row">
+            <label style="flex:1;min-width:150px">Назва: <input id="img-world-name" placeholder="Мій Світ" style="flex:1"></label>
+            <label>Макс. держав: <input id="img-max-states" type="number" min="2" max="24" value="10" style="width:60px"></label>
+            <label>Рік: <input id="img-year" type="number" value="1000" style="width:68px"></label>
+            <label>Ера: <input id="img-era" value="В.Е." style="width:56px"></label>
+          </div>
+          <div class="row" style="margin-bottom:0">
+            <span class="muted" style="font-size:12px">Порада: на політичних картах із заливкою кольорів країни та береги розпізнаються найточніше.</span>
+            <button class="primary" id="img-analyze-btn" onclick="analyzeImageMapFromUI()" style="margin-left:auto">🔍 Розпізнати скрін карти</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div style="position:relative;border:1px solid var(--border);border-radius:3px;background:#050910;min-height:178px;display:flex;align-items:center;justify-content:center;overflow:hidden">
+            <canvas id="img-draft-canvas" style="max-width:100%;max-height:260px;display:block"></canvas>
+            <span id="img-preview-empty" class="muted" style="position:absolute;font-size:12px">Попередній перегляд скріна і контурів з’явиться тут</span>
+          </div>
+          <div class="row" style="margin:0;font-size:12px">
+            <label>Прозорість контурів: <input id="img-draft-alpha" type="range" min="0" max="1" step="0.05" value="0.6" style="width:88px" oninput="drawImageDraftPreview()"></label>
+            <span id="img-draft-stats" class="muted" style="margin-left:auto">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="img-draft-panel" style="display:none;margin-top:12px;border-top:1px solid var(--brass-dim);padding-top:12px">
+        <div class="grid g2-even">
+          <div>
+            <h4 style="margin:0 0 6px;color:var(--brass-bright)">Розпізнані держави (перевірте назви, кольори та об’єднання)</h4>
+            <div class="scroll" style="max-height:220px" id="img-draft-states"></div>
+          </div>
+          <div>
+            <h4 style="margin:0 0 6px;color:var(--brass-bright);display:flex;justify-content:space-between;align-items:center">
+              <span>Розпізнані та згенеровані міста</span>
+              <button onclick="addDraftBurg()">+ Додати місто</button>
+            </h4>
+            <div class="scroll" style="max-height:220px" id="img-draft-burgs"></div>
+          </div>
+        </div>
+        <div class="row" style="margin:10px 0 0;justify-content:flex-end">
+          <button onclick="document.getElementById('img-draft-panel').style.display='none'">Згорнути перевірку</button>
+          <button class="primary" onclick="finalizeImageDraft()">✨ Підтвердити та створити світ</button>
+        </div>
+      </div>
     </div>
 
     <div class="grid g2-even">
@@ -849,6 +920,45 @@
           <input id="mb-export-name" placeholder="Назва файлу карти (опційно)" style="flex:1">
           <button onclick="exportMapAction(true)">💾 Зберегти у бібліотеку карт</button>
           <button onclick="exportMapAction(false)">⬇ Завантажити .json</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="card-builder-obsidian" class="card featured" style="margin-top:14px">
+      <h3>🔮 Імпорт тексту та нотаток із Obsidian (.md / Сховище)
+        <span class="builder-actions" style="flex-wrap:wrap">
+          <span id="obs-counters-badge" class="tag">Імпорт NPC: 0 · Квестів: 0</span>
+        </span>
+      </h3>
+      <div class="grid g2-even">
+        <div>
+          <div class="row">
+            <input id="obs-files-in" type="file" accept=".md,.txt" multiple style="display:none" onchange="onObsidianFilesPicked(this.files)">
+            <button onclick="document.getElementById('obs-files-in').click()">📄 Обрати .md файл(и) з Obsidian</button>
+            <button onclick="fillObsidianExample()">📝 Приклад нотатки</button>
+            <button onclick="parseObsidianTextFromUI()" style="margin-left:auto">🔍 Розібрати текст (Прев’ю)</button>
+          </div>
+          <div id="obs-dropzone" class="dropzone" style="margin:0 0 8px;padding:10px" onclick="document.getElementById('obs-files-in').click()">
+            <span class="muted" id="obs-file-label" style="font-size:12px">Перетягніть 1 або кілька <code>.md</code> файлів сюди або вставте Markdown-текст нижче (підтримуються <code>[[Посилання]]</code>, заголовки <code>#</code>, <code>- **Ключ:** ...</code>, таблиці, картки NPC та зачіпки квестів)</span>
+          </div>
+          <textarea id="obs-md-in" rows="7" style="width:100%;font-family:monospace;font-size:11.5px;background:rgba(8,12,18,0.85);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px" placeholder="# Імперія Ондія (Ondian Empire)&#10;- **Столиця:** Буранвіль | **Форма правління:** Феодальна Імперія&#10;- **Населення:** ~1,665,000&#10;- **Головні міста:** Буранвіль, Сейнін, [[Булуінемар]]&#10;..."></textarea>
+          <div class="row" style="margin:8px 0 0;justify-content:flex-end">
+            <button class="primary" onclick="applyObsidianTextDirect()">✨ Імпортувати текст у світ</button>
+          </div>
+        </div>
+        <div>
+          <div class="row">
+            <label style="flex:1;min-width:200px">Сховище:
+              <input id="obs-vault-path" placeholder="Шлях до папки сховища Obsidian" style="flex:1">
+            </label>
+          </div>
+          <div class="row">
+            <button class="primary" onclick="scanObsidianVaultFromUI()">📂 Сканувати сховище (.md)</button>
+            <button onclick="syncObsidianPassportsFromUI()">🔄 Синхронізувати паспорти держав</button>
+          </div>
+          <div id="obs-preview-box" style="border:1px solid var(--rule);border-radius:4px;background:rgba(6,10,16,0.55);padding:10px;min-height:178px;font-size:12.5px">
+            <span class="muted">Натисніть <b>«🔍 Розібрати текст (Прев’ю)»</b> або <b>«📂 Сканувати сховище (.md)»</b>, щоб переглянути знайдені держави, міста, провінції, NPC, квести, маркери та лор перед додаванням у світ.</span>
+          </div>
         </div>
       </div>
     </div>
@@ -1082,13 +1192,14 @@
 </div>
 
 <div id="guide-modal" class="modal-bg" onclick="if(event.target===this)closeGuideModal()">
-  <div class="modal" style="width:min(820px,95vw);max-height:88vh;overflow:auto">
+  <div class="modal" style="width:min(880px,95vw);max-height:88vh;overflow:auto">
     <div class="modal-head">
-      <h3>📖 Повний довідник зі створення власного світу</h3>
+      <h3>📖 Повний довідник і сетап створення світу</h3>
       <button onclick="closeGuideModal()">✕</button>
     </div>
+    <div id="guide-modal-setup" class="guide-setup-box"></div>
     <p class="muted" style="margin:0 0 12px">
-      Нижче наведено всі 8 етапів створення кастомної карти та власної економіки. Натисніть <b>«▶ Запустити з цього кроку»</b> біля будь-якого розділу, щоб відкрити інтерактивну підказку з підсвічуванням інтерфейсу (її можна в будь-яку мить поставити на паузу чи зупинити).
+      Нижче наведено всі 10 детальних етапів створення власного світу (від скріна чи чистого полотна до живої економіки й D&amp;D-кампанії). Натисніть <b>«▶ Запустити з цього кроку»</b> біля будь-якого розділу, щоб відкрити інтерактивну підказку з чеклістом і підсвічуванням інтерфейсу.
     </p>
     <div id="guide-modal-body"></div>
   </div>
@@ -1096,20 +1207,31 @@
 
 <div id="guide-dock" class="guide-dock" role="dialog" aria-label="Інтерактивний гайд створення світу">
   <div id="guide-dock-running">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <span class="tag warn" id="gd-step-badge">Крок 1 / 8</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span class="tag warn" id="gd-step-badge">Крок 1 / 10</span>
+        <span class="tag" id="gd-phase-badge">Підготовка</span>
+      </span>
       <span class="builder-actions">
         <button onclick="openGuideModal()" title="Відкрити повний довідник">📑</button>
         <button onclick="pauseWorldGuide()" title="Поставити на паузу та згорнути">⏸ Пауза</button>
         <button class="danger" onclick="stopWorldGuide()" title="Зупинити гайд">⏹ Стоп</button>
       </span>
     </div>
-    <div class="guide-progress"><div id="gd-progress-bar" style="width:12.5%"></div></div>
+    <div class="guide-progress"><div id="gd-progress-bar" style="width:10%"></div></div>
     <h4 id="gd-title" style="margin:0 0 6px;color:var(--brass-bright);font-size:15.5px">—</h4>
-    <div id="gd-body" style="font-size:13px;line-height:1.5;color:var(--text)"></div>
+    <div id="gd-body" style="font-size:12.8px;line-height:1.5;color:var(--text)"></div>
+    <ul class="guide-checklist" id="gd-checklist" style="display:none"></ul>
+    <details class="guide-details" id="gd-details-box" style="display:none">
+      <summary>⚙ Детальніше під капотом і типові помилки</summary>
+      <div id="gd-details"></div>
+    </details>
     <div class="guide-tip-box" id="gd-tip"></div>
-    <div class="row" style="margin:10px 0 0;justify-content:space-between">
-      <button id="gd-action-btn" onclick="runGuideQuickAction()">⚡ Відкрити інструмент</button>
+    <div class="row" style="margin:10px 0 0;justify-content:space-between;gap:6px;flex-wrap:wrap">
+      <span class="builder-actions" style="flex-wrap:wrap">
+        <button id="gd-action-btn" onclick="runGuideQuickAction()">⚡ Відкрити інструмент</button>
+        <button id="gd-sec-action-btn" onclick="runGuideSecondaryAction()" style="display:none"></button>
+      </span>
       <span class="builder-actions">
         <button id="gd-prev-btn" onclick="prevGuideStep()">◀ Назад</button>
         <button id="gd-next-btn" class="primary" onclick="nextGuideStep()">Далі ▶</button>
@@ -1117,7 +1239,7 @@
     </div>
   </div>
   <div id="guide-dock-paused" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
-    <span style="font-size:12.5px">⏸ <b style="color:var(--brass-bright)" id="gd-paused-label">Гайд на паузі (Крок 1/8)</b></span>
+    <span style="font-size:12.5px">⏸ <b style="color:var(--brass-bright)" id="gd-paused-label">Гайд на паузі (Крок 1/10)</b></span>
     <span class="builder-actions">
       <button class="primary" onclick="resumeWorldGuide()">▶ Продовжити</button>
       <button onclick="openGuideModal()">📑 Довідник</button>
@@ -1296,6 +1418,7 @@ async function refresh() {
   if (document.getElementById('tab-politics').classList.contains('active')) loadDiplomacy();
   if (document.getElementById('tab-dnd').classList.contains('active')) loadParty();
   if (document.getElementById('tab-builder').classList.contains('active')) refreshBuilderTab();
+  syncMapUnderlayImage();
   drawMap();
   return DATA;
 }
@@ -1660,6 +1783,14 @@ function drawMap() {
   }
 
   ctx.save(); ctx.translate(view.x, view.y); ctx.scale(view.s, view.s);
+
+  if (window._bgImageObj && window._bgImageObj.complete && window._bgImageObj.naturalWidth > 0 && document.getElementById('chk-bg-img')?.checked) {
+    const bgAlpha = Number(document.getElementById('rng-bg-alpha')?.value ?? 0.45);
+    ctx.save();
+    ctx.globalAlpha = Number.isFinite(bgAlpha) ? bgAlpha : 0.45;
+    ctx.drawImage(window._bgImageObj, 0, 0, DATA.width || 1652, DATA.height || 924);
+    ctx.restore();
+  }
 
   const showProvs = mode === 'provinces' || chkProvs;
   if ((mode === 'provinces' || mode === 'loyalty') && provs.length) {
@@ -4164,80 +4295,175 @@ async function exportMapAction(saveToLib) {
   }
 }
 
-// ---------------- ІНТЕРАКТИВНИЙ ГАЙД ЗІ СТВОРЕННЯ ВЛАСНОГО СВІТУ
-const GUIDE_STORAGE_KEY = 'feria_world_guide_v1';
+// ---------------- ІНТЕРАКТИВНИЙ ГАЙД ЗІ СТВОРЕННЯ ВЛАСНОГО СВІТУ (10 ДЕТАЛЬНИХ КРОКІВ)
+const GUIDE_STORAGE_KEY = 'feria_world_guide_v2';
 const WORLD_GUIDE_STEPS = [
   {
-    title: '1. Основа світу: Процедурна генерація або Чисте полотно',
+    phase: 'Крок 1 · Сетап',
+    title: '1. Підготовка та 1-клік налаштування OCR (Tesseract ukr+eng)',
+    tab: 'builder',
+    target: '#card-builder-image',
+    body: 'Перед тим як створювати світ, оберіть найзручніший старт: імпорт скріншота готової карти, генерація процедурного світу, чисте полотно або файл .map/.json з Azgaar. Для автоматичного розпізнавання українських та англійських назв на скрінах переконайтеся, що індикатор праворуч угорі зелений («OCR: Tesseract готовий (ukr + eng)»).',
+    checklist: [
+      'Перевірте індикатор «OCR: Tesseract...» у картці «Створити світ зі скріна карти».',
+      'Якщо не вистачає мовного пакета ukr або самого Tesseract — натисніть «⚙ Авто-налаштування OCR (ukr+eng)».',
+      'Для щоденного запуску на Windows можна просто двічі клікнути по start_feria.bat у папці проєкту.'
+    ],
+    details: 'Авто-налаштування завантажує офіційний ukr.traineddata безпосередньо в локальну папку save/tessdata/ без прав адміністратора (UAC) та копіює туди базові eng/osd пакети. Навіть якщо раніше була помилка доступу до Program Files — після натискання кнопки OCR запрацює автоматично.',
+    tip: 'Швидкий запуск без термінала: setup_feria.bat поставить усі бібліотеки, а start_feria.bat відкриє панель одним кліком.',
+    actionLabel: '⚙ Авто-налаштування OCR',
+    action: () => { setupOcrFromUI(); },
+    secondaryLabel: '📑 Інструкція запуску',
+    secondaryAction: () => { openGuideModal(); },
+  },
+  {
+    phase: 'Крок 2 · Зі скріна',
+    title: '2. Скрін → Світ: Контури, розпізнавання назв (OCR) та підложка',
+    tab: 'builder',
+    target: '#card-builder-image',
+    body: 'Якщо ви маєте скріншот політичної карти (Azgaar, Inkarnate, Wonderdraft, Fantasy Map Simulator), просто скопіюйте його в буфер обміну та натисніть Ctrl+V у цьому вікні або перетягніть файл у зону завантаження.',
+    checklist: [
+      'Задайте Назву світу, Макс. держав (напр. 10), Рік та Еру.',
+      'Натисніть «🔍 Розпізнати скрін карти» — OpenCV виділить океан, суходіл, озера, річки та кольорові регіони, а Tesseract прочитає назви.',
+      'У таблиці перевірки підправте назви країн/міст; зайві уламки об’єднайте випадаючим списком «Об’єднати з…».',
+      'Натисніть «✨ Підтвердити та створити світ», а потім на головній карті керуйте перемикачем «🖼 Підложка» й повзунком прозорості.'
+    ],
+    details: 'Краще за все розпізнаються карти з чіткою кольоровою заливкою територій держав і синім/темно-блакитним океаном. Типова помилка: дрібні острови або тіні тексту створюють «зайві» фрагменти держав — не видаляйте їх наосліп, а просто оберіть у списку merge_into («Об’єднати з…») потрібну країну.',
+    tip: 'Після фіналізації ваш оригінальний скрін не зникає: його можна напівпрозоро підкласти під векторну карту прямо на панелі режимів карти!',
+    actionLabel: '🖼 Фокус на завантаженні скріна',
+    action: () => { showTab('builder'); document.getElementById('img-dropzone')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+  },
+  {
+    phase: 'Крок 3 · Основа',
+    title: '3. Світ з нуля: Процедурний генератор, Чисте полотно або .map',
     tab: 'builder',
     target: '#card-builder-create',
-    body: 'Почніть із вибору стартової основи у блоці «✨ Створити нову карту з нуля». Оберіть «Процедурний світ», якщо хочете одразу отримати континенти, держави, порти й збалансовану економіку (задайте кількість держав, міст і Seed). Або оберіть «Чисте полотно», щоб будувати кожен острів і кожне місто власноруч. Також можна завантажити готову карту .map / .json з Azgaar через «🗺 Завантажити карту».',
-    tip: 'Якщо ви будуєте світ з нуля для своєї D&D-кампанії, задайте реальні Рік та Еру (напр. 1000 В.Е.) і поставте галочку «Зберегти карту в бібліотеку», щоб повертатися до шаблону будь-коли.',
+    body: 'Коли ви будуєте світ з нуля без скріна, скористайтеся блоком «✨ Створити нову карту з нуля». Тут є два режими: «Процедурний світ» (готові континенти, держави, порти та ринки за один клік) або «Чисте полотно» (повністю порожній океан для ручного малювання).',
+    checklist: [
+      'Вкажіть Назву, Рік, Еру та Seed (однаковий Seed дає відтворювану геометрію).',
+      'Для процедурного старту виберіть кількість Держав (2–30), Міст і Континентів.',
+      'Поставте галочку «Зберегти карту в бібліотеку», щоб шаблон одразу зберігся у save/maps/.'
+    ],
+    details: 'Якщо у вас уже є файл .map / .map.gz / .json з Azgaar Fantasy Map Generator, натисніть «🗺 Завантажити карту» у верхній шапці — економіка й 71 товар автоматично адаптуються під біоми вашої карти.',
+    tip: 'Навіть якщо ви запускаєте сервер уперше без --map, Feria-Sim тепер сама генерує стартовий процедурний світ — нічого лагодити в консолі не потрібно.',
     actionLabel: '✨ Перейти до створення карти',
     action: () => { showTab('builder'); document.getElementById('mb-name')?.focus(); },
   },
   {
-    title: '2. Рельєф карти: Суходіл, острови, озера та річки',
+    phase: 'Крок 4 · Рельєф',
+    title: '4. Рельєф карти: Суходіл, острови, озера та річки',
     tab: 'overview',
     target: '#map-editor-bar',
-    body: 'Географія напряму впливає на порти, морські маршрути та природні ресурси. У режимі «🛠 Редактор» на вкладці «Карта й Огляд» (або кнопками в картці «Товари та Рельєф карти») оберіть «🏝 Малювати суходіл», «🌊 Малювати озеро» або «〰 Малювати річку». Клікайте вершини контуру прямо по Canvas-карті, а потім натисніть «✓ Завершити контур».',
-    tip: 'Після завершення контуру векторна карта світу миттєво перерахує кордони держав (через діаграму Вороного або оболонки) та берегові лінії без втрати поточного масштабу.',
+    body: 'Географія безпосередньо визначає клімат (широтні пояси від екватора до полюсів), видобуток сировини, порти та прокладання морських ліній. Увімкніть режим «🛠 Редактор» на головній карті та малюйте рельєф прямо по Canvas.',
+    checklist: [
+      'Натисніть «🛠 Редактор» у верхній панелі карти (або кнопку нижче).',
+      'Оберіть «🏝 Малювати суходіл», «🌊 Малювати озеро» чи «〰 Малювати річку».',
+      'Клікайте вершини контуру на карті та натисніть «✓ Завершити контур» — кордони держав оновляться автоматично.'
+    ],
+    details: 'Зверніть увагу на широту (координата Y): верх і низ карти холодніші (хутро, залізо, деревина), середня смуга — помірний і субтропічний пояс (зерно, вино, шовк, прянощі). Річки підвищують родючість прилеглих міст і здешевлюють локальну логістику.',
+    tip: 'Якщо промахнулися точкою під час малювання контуру, натисніть «✖ Скасувати» на панелі редактора або «↩ Крок назад» у шапці після збереження.',
     actionLabel: '🏝 Малювати суходіл на карті',
     action: () => { showTab('overview'); toggleMapEditor(true); const s = document.getElementById('me-tool'); if (s) s.value = 'draw_land'; setMapTool('draw_land'); },
   },
   {
-    title: '3. Держави світу: Форми правління, правителі, валюта й казна',
+    phase: 'Крок 5 · Політика',
+    title: '5. Держави світу: Форми правління, правителі, монета й казна',
     tab: 'builder',
     target: '#card-builder-states',
-    body: 'У блоці «👑 Держави світу» створюйте королівства, республіки, імперії чи вільні міста. Задайте назву, форму правління, колір території на карті, ім’я правителя, валюту та стартову казну. Якщо вписати назву в поле «Столиця (для нової держави)», столиця автоматично з’явиться на карті разом із власним ринком.',
-    tip: 'Натискайте «Ред.» біля будь-якої існуючої держави у списку нижче, щоб змінити її колір, назву, правителя або скарбницю — без перестворення всієї карти.',
+    body: 'У картці «👑 Держави світу» створіть політичну карту сетингу: королівства, імперії, торгові республіки, теократії чи кланові союзи. Кожна держава має власну казну, податкову політику, валюту та армію.',
+    checklist: [
+      'Введіть Назву, Форму правління та оберіть колір території на карті.',
+      'Вкажіть ім’я Правителя, назву Валюти (напр. «Золотий крон») та стартову Казну.',
+      'Впишіть назву в поле «Столиця (для нової держави)» — місто й головний ринок створяться одночасно.'
+    ],
+    details: 'Типова помилка при ручному створенні на чистому полотні — держава без жодного міста не матиме полігона території на карті, доки ви не додасте їй хоча б одне поселення або столицю.',
+    tip: 'Кнопка «Ред.» у списку держав нижче дозволяє миттєво змінити назву, колір, правителя чи казну без перегенерації світу.',
     actionLabel: '👑 Фокус на формі держав',
     action: () => { showTab('builder'); document.getElementById('bs-uk')?.focus(); },
   },
   {
-    title: '4. Міста, порти, ринки, сировина та ремесла',
+    phase: 'Крок 6 · Міста',
+    title: '6. Міста, порти, ринки, сировина та ремесла',
     tab: 'builder',
     target: '#card-builder-burgs',
-    body: 'Додавайте поселення двома способами: через форму «🏙 Міста, Ринки та Координати» (з кнопкою «🎯 Вказати на карті» для точного кліку координат X/Y) або інструментом «🏙 + Місто в клік» у редакторі на самій карті. Вкажіть населення в тис., прапорці Столиця / Порт / Мури, а також сировину (напр. Зерно, Залізо) і ремесла (Зброя, Сукно).',
-    tip: 'Прапорець «Порт» відкриває місту морську торгівлю з найближчими портами, а «Окремий ринок» перетворює місто на торговий вузол із власними цінами та запасами товарів.',
-    actionLabel: '🏙 Обрати координати міста на карті',
+    body: 'Міста — серце економіки й точок інтересу D&D. Ви можете додавати їх із точними параметрами в конструкторі («🏙 Міста, Ринки та Координати») або клікати прямо по карті інструментом «🏙 + Місто в клік».',
+    checklist: [
+      'Натисніть «🎯 Вказати на карті» для візуального вибору координат X/Y.',
+      'Задайте Населення (тис.) і позначте прапорці: Столиця, Порт, Мури, Окремий ринок.',
+      'Впишіть через кому Сировину (напр. Зерно, Залізо) та Ремесла (напр. Зброя, Тканина).'
+    ],
+    details: 'Порти автоматично з’єднуються морськими шляхами з іншими прибережними ринками після перерахунку шляхів. Прапорець «Окремий ринок» робить місто незалежним торговим вузлом із власним рівнем цін і крамницею для гравців.',
+    tip: 'У великих королівствах достатньо зробити «Окремий ринок» у 1–3 ключових містах на державу, а решту лишити містечками-сателітами.',
+    actionLabel: '🏙 Вказати місто на карті',
     action: () => { pickCoordsOnMap('bb'); },
   },
   {
-    title: '5. Провінції, торгові шляхи та D&D-маркери локацій',
+    phase: 'Крок 7 · Зв’язки й D&D',
+    title: '7. Провінції, намісники, торгові шляхи та D&D-маркери',
     tab: 'builder',
     target: '#card-builder-edges',
-    body: 'Наріжте великі держави на провінції з власними намісниками та спеціалізаціями («🗺 Провінції та Намісники»). У картці «🔗 Шляхи та Маркери локацій» прокладайте тракти, магістралі, стежки або морські лінії між містами (або в 2 кліки інструментом «🔗 + Шлях» на карті) та ставте D&D-маркери: руїни, підземелля, шахти, портали, вулкани чи святилища.',
-    tip: 'Чим вищий рівень шляху (стежка → тракт → магістраль), тим більший обсяг караванів він пропускає і тим швидше туди подорожуватиме загін гравців.',
-    actionLabel: '🔗 Інструмент шляхів на карті',
+    body: 'Розділіть великі королівства на провінції («🗺 Провінції та Намісники») зі спеціалізаціями та лояльністю лордів. У картці «🔗 Шляхи та Маркери локацій» прокладіть дороги між ринками й розставте D&D-точки пригод.',
+    checklist: [
+      'З’єднайте сусідні міста стежками, трактами, магістралями чи морськими лініями (зручно у 2 кліки на карті: «🔗 + Шлях»).',
+      'Створіть 2–4 провінції для великих держав — під час воєн провінції можуть бути окуповані й анексовані поштучно.',
+      'Додайте маркери локацій: руїни, підземелля, шахти, портали, вулкани чи стародавні вежі.'
+    ],
+    details: 'Рівень дороги (стежка → тракт → магістраль) напряму обмежує пропускну здатність караванів, ціни на перевезення і час у дорозі для вашої D&D-партії у калькуляторі маршрутів.',
+    tip: 'У режимі «🛠 Редактор» на карті можна додавати шляхи у 2 кліки без заповнення довгих випадаючих списків.',
+    actionLabel: '🔗 Малювати шлях на карті',
     action: () => { showTab('overview'); toggleMapEditor(true); const s = document.getElementById('me-tool'); if (s) s.value = 'add_route'; setMapTool('add_route'); },
   },
   {
-    title: '6. Власні товари та пакетне підтягування даних (JSON)',
+    phase: 'Крок 8 · Obsidian, Товари і ГМ',
+    title: '8. Імпорт будь-якого тексту з Obsidian, Товари та живі правки ГМ',
     tab: 'builder',
-    target: '#card-builder-import',
-    body: 'У картці «📦 Товари та Рельєф карти» створюйте унікальні для вашого сетингу ресурси чи товари розкоші (наприклад, Міфрилова руда, Драконяче скло). А в блоці «📥 Підтягування та Експорт власних даних» можна завантажити цілий пакет держав, міст, товарів і маркерів одним JSON-файлом або вставити текст у поле.',
-    tip: 'Натисніть кнопку нижче, щоб підставити готовий демонстраційний JSON-шаблон у поле імпорту — його зручно редагувати під власні таблиці світу.',
-    actionLabel: '📄 Підставити приклад JSON-даних',
-    action: () => { showTab('builder'); fillCustomDataTemplate(); document.getElementById('mb-json-in')?.focus(); },
+    target: '#card-builder-obsidian',
+    body: 'У блоці «🔮 Імпорт тексту та нотаток із Obsidian» можна вставити навіть неструктурований чернетковий текст (без шаблонів і # заголовків) або просканувати все сховище DnD1. Локальний парсер автоматично розпізнає ключі через дефіс («Король - …», «Столиця - …»), контекст папок, таблиці аристократів, багатосекційні файли, NPC та зачіпки квестів, відсіюючи побутові цифри худоби чи таймерів.',
+    checklist: [
+      'Вставте текст або виберіть .md файл(и) (чи натисніть «📂 Сканувати сховище (.md)») та відкрийте Прев’ю.',
+      'Переглядайте вкладки знайдених Держав, Міст, Провінцій, NPC, Квестів і Маркерів, редагуйте поля поштучно, видаляйте зайве кнопкою ✕ або додавайте рядки.',
+      'Натисніть «✅ Застосувати перевірене у світ» — NPC і квести одразу підтягнуться на D&D Стіл!'
+    ],
+    details: 'Парсер розуміє як оформлені нотатки, так і вільні записи («Тип правління - ...», «Бургомістр - ...», «Центральне місто: ...», «### 1. Королівство ...», таблиці «Аристократи.md»), а біля кожного елемента в таблиці Прев’ю показує джерело-файл. Чорнові рядки на кшталт кількості свиней, ковалів чи строків будівництва ігноруються.',
+    tip: 'Навіть якщо в нотатках держави названі по-різному («Імперія Ондія» ↔ «Ондія»), система зіставить їх за коренем і доповнить лор без дублікатів.',
+    actionLabel: '📝 Приклад неструктурованої нотатки',
+    action: () => { showTab('builder'); fillObsidianExample(); document.getElementById('obs-md-in')?.focus(); },
+    secondaryLabel: '⚖ Відкрити правки ГМ',
+    secondaryAction: () => { showTab('admin'); },
   },
   {
-    title: '7. Збереження у бібліотеку карт, експорт і слоти кампанії',
+    phase: 'Крок 9 · Збереження',
+    title: '9. Бібліотека карт, слоти кампанії, гілки (Fork) та Undo',
     tab: 'builder',
     target: '#card-builder-import',
-    body: 'Коли світ готовий, введіть назву в поле «Назва файлу карти» та натисніть «💾 Зберегти у бібліотеку карт» (карта з’явиться у save/maps/ для повторного вибору через «🗺 Завантажити карту») або «⬇ Завантажити .json» для резервної копії. Для паралельних ігрових гілок також доступні «💾 Слоти» та «⑂ Створити гілку» в шапці.',
-    tip: 'Кожна дія конструктора записується в історію: якщо щось пішло не так, кнопка «↩ Крок назад» у шапці відкотить останню правку разом із геометрією карти.',
-    actionLabel: '💾 Переглянути слоти збережень',
+    body: 'Захистіть свою роботу перед запуском кампанії. Ви можете зберегти чисту карту як шаблон у бібліотеку save/maps/, викачати резервну копію .json, створити кілька іменованих слотів збереження або відгалуження «Що якщо» (Fork).',
+    checklist: [
+      'Натисніть «💾 Зберегти у бібліотеку карт», щоб світ завжди був доступний у меню «🗺 Завантажити карту».',
+      'Викачайте «⬇ Завантажити .json» як портативний бекап чи для переносу на інший ПК.',
+      'Користуйтеся «💾 Слоти» та «⑂ Створити гілку» перед експериментальними війнами чи прокруткою років.'
+    ],
+    details: 'Майже кожна мутуюча операція (ходи симуляції, побудова міст/доріг, правки ГМ, квести, зміна конфігурації) автоматично записує знімок у стек Undo — кнопка «↩ Крок назад» повертає і економіку, і геометрію.',
+    tip: 'Збережіть окремий слот «Старт кампанії (Місяць 1)» перед першою сесією гравців!',
+    actionLabel: '💾 Відкрити слоти збережень',
     action: () => { openSlotsModal(); },
   },
   {
-    title: '8. Перевірка економіки, симуляція часу та D&D-інструменти',
+    phase: 'Крок 10 · Гра й D&D',
+    title: '10. Симуляція часу, теплові шари та D&D-стіл Майстра',
     tab: 'overview',
     target: '#map-mode',
-    body: 'Поверніться на «Карта й Огляд», вимкніть режим редактора (якщо увімкнений) і проженіть симуляцію кнопками «+1 міс» або «+3 міс». Перевірте «Торгові потоки», «Провінції» й «Дефіцит ринків», щоб побачити, як ожили створені вами міста та дороги. Потім перейдіть у «🎲 D&D Стіл» для цін крамниць, маршрутів загону та генерації сцен, або синхронізуйте світ у Obsidian / Foundry VTT.',
-    tip: 'Ви завжди можете поставити гайд на паузу, зупинити його або відкрити повний довідник кнопкою «📖 Гайд» у верхній панелі.',
-    actionLabel: '🗺 Повернутися до огляду карти',
+    body: 'Світ готовий! Вимкніть режим редактора, прокрутіть 1–3 місяці кнопками «+1 міс» / «+3 міс» у шапці й подивіться, як сформувалися торгові потоки, ціни та політичні події. Після цього переходьте на вкладку «🎲 D&D Стіл» під час самої гри.',
+    checklist: [
+      'Перемкніть шари карти: «Торгові потоки», «Провінції», «Дефіцит ринків», «Війна і загрози».',
+      'На «🎲 D&D Стіл» перевірте роздрібні ціни крамниці (у пм/зм/см/мм), маршрут загону, дошку квестів і генератор NPC.',
+      'Синхронізуйте світ із Obsidian («Синхр. Obsidian») або експортуйте JSON-пакети для Foundry VTT.'
+    ],
+    details: 'Під час руху загону («Партія») або прокрутки місяців ціни в крамницях динамічно реагують на війни, податки, індекс їжі та хвороби (зокрема «Чорну Іржу»), тож гравці відчувають живий вплив економіки.',
+    tip: 'Цей гайд можна будь-коли відкрити знову кнопкою «📖 Гайд» у шапці або поставити на паузу між сесіями.',
+    actionLabel: '🗺 На огляд карти',
     action: () => { showTab('overview'); if (mapEditor.active) toggleMapEditor(false); },
+    secondaryLabel: '🎲 Відкрити D&D Стіл',
+    secondaryAction: () => { showTab('dnd'); },
   },
 ];
 
@@ -4328,12 +4554,47 @@ function renderGuideUI() {
   runBox.style.display = 'block';
   pauseBox.style.display = 'none';
   document.getElementById('gd-step-badge').textContent = `Крок ${idx + 1} / ${WORLD_GUIDE_STEPS.length}`;
+  const phaseEl = document.getElementById('gd-phase-badge');
+  if (phaseEl) phaseEl.textContent = cur.phase || '';
   document.getElementById('gd-progress-bar').style.width = `${((idx + 1) / WORLD_GUIDE_STEPS.length) * 100}%`;
   document.getElementById('gd-title').textContent = cur.title;
   document.getElementById('gd-body').textContent = cur.body;
+
+  const chkEl = document.getElementById('gd-checklist');
+  if (chkEl) {
+    if (Array.isArray(cur.checklist) && cur.checklist.length) {
+      chkEl.innerHTML = cur.checklist.map(item => `<li>${escHtml(item)}</li>`).join('');
+      chkEl.style.display = 'block';
+    } else {
+      chkEl.innerHTML = '';
+      chkEl.style.display = 'none';
+    }
+  }
+  const detBox = document.getElementById('gd-details-box');
+  const detEl = document.getElementById('gd-details');
+  if (detBox && detEl) {
+    if (cur.details) {
+      detEl.textContent = cur.details;
+      detBox.style.display = 'block';
+      detBox.open = false;
+    } else {
+      detEl.textContent = '';
+      detBox.style.display = 'none';
+    }
+  }
+
   document.getElementById('gd-tip').innerHTML = `<b>💡 Порада Майстра:</b> ${escHtml(cur.tip)}`;
   const actBtn = document.getElementById('gd-action-btn');
   if (actBtn) actBtn.textContent = cur.actionLabel || '⚡ Перейти до інструменту';
+  const secBtn = document.getElementById('gd-sec-action-btn');
+  if (secBtn) {
+    if (cur.secondaryLabel && typeof cur.secondaryAction === 'function') {
+      secBtn.textContent = cur.secondaryLabel;
+      secBtn.style.display = '';
+    } else {
+      secBtn.style.display = 'none';
+    }
+  }
   const prevBtn = document.getElementById('gd-prev-btn');
   const nextBtn = document.getElementById('gd-next-btn');
   if (prevBtn) prevBtn.disabled = idx === 0;
@@ -4407,7 +4668,7 @@ function nextGuideStep() {
     worldGuideState.status = 'stopped';
     _saveGuideState();
     renderGuideUI();
-    toast('Вітаємо! Ви пройшли весь гайд зі створення власного світу.');
+    toast('Вітаємо! Ви пройшли весь детальний 10-кроковий гайд зі створення власного світу.');
   }
 }
 function runGuideQuickAction() {
@@ -4417,23 +4678,679 @@ function runGuideQuickAction() {
     setTimeout(() => renderGuideUI(), 80);
   }
 }
+function runGuideSecondaryAction() {
+  const step = WORLD_GUIDE_STEPS[worldGuideState.step];
+  if (step && typeof step.secondaryAction === 'function') {
+    step.secondaryAction();
+    setTimeout(() => renderGuideUI(), 80);
+  }
+}
+function _renderGuideSetupBox() {
+  const setupEl = document.getElementById('guide-modal-setup');
+  if (!setupEl) return;
+  const st = (DATA && DATA.ocr_status) || {};
+  const hasTess = Boolean(st.available ?? DATA?.tesseract_available);
+  const langs = Array.isArray(st.langs) ? st.langs : [];
+  const hasUkr = Boolean(st.has_ukr || langs.includes('ukr'));
+  const hasEng = Boolean(st.has_eng || langs.includes('eng'));
+  const badgeCls = (hasTess && hasUkr && hasEng) ? 'good' : (hasTess ? 'warn' : 'bad');
+  const badgeTxt = (hasTess && hasUkr && hasEng)
+    ? 'Tesseract OCR готовий (ukr + eng)'
+    : (hasTess ? `Tesseract встановлено (${langs.join(', ') || 'лише eng'}) — без ukr` : 'Tesseract OCR не знайдено');
+  setupEl.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+      <b style="color:var(--brass-bright)">🚀 Швидкий сетап і запуск в 1 клік</b>
+      <span class="builder-actions" style="flex-wrap:wrap">
+        <span class="tag ${badgeCls}">${escHtml(badgeTxt)}</span>
+        <button class="primary" onclick="setupOcrFromUI()">⚙ Авто-налаштування OCR (ukr+eng)</button>
+      </span>
+    </div>
+    <div class="muted" style="line-height:1.5">
+      • <b>Щоденний запуск (Windows):</b> подвійний клік по <code>start_feria.bat</code> (автоматично перевірить світ та OCR і відкриє браузер).<br>
+      • <b>Повна установка залежностей:</b> <code>setup_feria.bat</code> або <code>python -m feria_sim setup</code>.<br>
+      • <b>Без прав адміна:</b> мовний пакет <code>ukr.traineddata</code> зберігається прямо у <code>save/tessdata/</code>.
+    </div>
+  `;
+}
 function openGuideModal() {
+  _renderGuideSetupBox();
   const box = document.getElementById('guide-modal-body');
   if (box) {
-    box.innerHTML = WORLD_GUIDE_STEPS.map((s, i) => `
+    box.innerHTML = WORLD_GUIDE_STEPS.map((s, i) => {
+      const listHtml = Array.isArray(s.checklist) && s.checklist.length
+        ? `<ul class="guide-checklist" style="margin:6px 0">${s.checklist.map(c => `<li>${escHtml(c)}</li>`).join('')}</ul>`
+        : '';
+      const detHtml = s.details
+        ? `<div class="muted" style="font-size:12px;margin-bottom:6px"><b>⚙ Під капотом:</b> ${escHtml(s.details)}</div>`
+        : '';
+      return `
       <div class="guide-section">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
-          <b style="color:var(--brass-bright);font-size:14px">${escHtml(s.title)}</b>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+          <span>
+            <span class="tag" style="margin-right:6px">${escHtml(s.phase || '')}</span>
+            <b style="color:var(--brass-bright);font-size:14px">${escHtml(s.title)}</b>
+          </span>
           <button class="primary" onclick="closeGuideModal();startWorldGuide(${jsArg(i)})">▶ Запустити з цього кроку</button>
         </div>
         <div style="font-size:13px;line-height:1.5;margin-bottom:6px">${escHtml(s.body)}</div>
+        ${listHtml}${detHtml}
         <div class="muted" style="font-size:12px">💡 ${escHtml(s.tip)}</div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   }
   document.getElementById('guide-modal').classList.add('open');
 }
 function closeGuideModal() {
   document.getElementById('guide-modal').classList.remove('open');
+}
+
+// ---------------- СТВОРЕННЯ СВІТУ ЗІ СКРІНА КАРТИ (OCR + КОНТУРИ)
+let _imgUploadB64 = null;
+let _imgUploadName = 'map.png';
+let _imgPreviewEl = null;
+let _imgDraft = null;
+let _loadedBgFile = null;
+
+function _toastApiErr(res, fallback) {
+  const err = String(res?.error || '').trim();
+  if (err === 'Not found') {
+    toast('Перезапустіть сервер у терміналі (Ctrl+C → python -m feria_sim serve або start_feria.bat), щоб підтягнути нові функції бекенду.');
+  } else {
+    toast(err || fallback || 'Сталася помилка');
+  }
+}
+
+async function setupOcrFromUI() {
+  const btn = document.getElementById('btn-setup-ocr');
+  const prevTxt = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Налаштовую OCR…'; }
+  try {
+    const res = await api('/api/setup_ocr', { install_tesseract: true, download_ukr: true });
+    if (res.error) {
+      _toastApiErr(res);
+    } else {
+      toast(res.message || 'OCR готовий!');
+    }
+    await refresh();
+    _renderGuideSetupBox();
+  } finally {
+    if (btn) { btn.disabled = false; if (prevTxt) btn.textContent = prevTxt; }
+  }
+}
+
+function syncMapUnderlayImage() {
+  const ctrl = document.getElementById('bg-img-ctrl');
+  const bgFile = DATA?.bg_image || '';
+  if (ctrl) ctrl.style.display = bgFile ? '' : 'none';
+  if (!bgFile) {
+    window._bgImageObj = null;
+    _loadedBgFile = null;
+  } else if (_loadedBgFile !== bgFile) {
+    _loadedBgFile = bgFile;
+    const img = new Image();
+    img.onload = () => { window._bgImageObj = img; drawMap(); };
+    img.src = '/api/map_bg?file=' + encodeURIComponent(bgFile);
+  }
+  const tessBadge = document.getElementById('img-tess-badge');
+  const tessWarn = document.getElementById('img-tess-warn');
+  const setupBtn = document.getElementById('btn-setup-ocr');
+  if (tessBadge && DATA) {
+    const hasRichStatus = Boolean(DATA.ocr_status && typeof DATA.ocr_status === 'object');
+    const st = DATA.ocr_status || {};
+    const ok = Boolean(st.available ?? DATA.tesseract_available);
+    const hasUkr = Boolean(st.has_ukr);
+    const hasEng = Boolean(st.has_eng);
+    if (ok && hasUkr && hasEng) {
+      tessBadge.textContent = 'OCR: Tesseract готовий (ukr + eng)';
+      tessBadge.className = 'tag good';
+      if (tessWarn) tessWarn.style.display = 'none';
+      if (setupBtn) setupBtn.style.display = 'none';
+    } else if (ok && !hasRichStatus) {
+      tessBadge.textContent = 'OCR: Tesseract готовий (перезапустіть сервер для статусу мов)';
+      tessBadge.className = 'tag good';
+      if (tessWarn) tessWarn.style.display = 'none';
+      if (setupBtn) setupBtn.style.display = 'none';
+    } else if (ok) {
+      tessBadge.textContent = `OCR: Лише ${(st.langs || ['eng']).join(', ')} (немає ukr)`;
+      tessBadge.className = 'tag warn';
+      if (tessWarn) tessWarn.style.display = 'block';
+      if (setupBtn) setupBtn.style.display = '';
+    } else {
+      tessBadge.textContent = 'OCR: Tesseract не знайдено';
+      tessBadge.className = 'tag bad';
+      if (tessWarn) tessWarn.style.display = 'block';
+      if (setupBtn) setupBtn.style.display = '';
+    }
+  }
+  const obsVaultIn = document.getElementById('obs-vault-path');
+  if (obsVaultIn && DATA?.default_obsidian_vault && !obsVaultIn.value.trim()) {
+    obsVaultIn.value = DATA.default_obsidian_vault;
+  }
+  const obsBadge = document.getElementById('obs-counters-badge');
+  if (obsBadge && DATA) {
+    obsBadge.textContent = `Імпорт NPC: ${DATA.custom_npcs_count ?? 0} · Квестів: ${DATA.custom_quests_count ?? 0}`;
+  }
+}
+
+function onImgMapFilePicked(file) {
+  if (!file) return;
+  _imgUploadName = file.name || 'map.png';
+  const lbl = document.getElementById('img-file-label');
+  if (lbl) lbl.textContent = `Обрано: ${_imgUploadName} (${Math.round((file.size || 0) / 1024)} КБ)`;
+  const nameIn = document.getElementById('img-world-name');
+  if (nameIn && !nameIn.value.trim()) {
+    nameIn.value = _imgUploadName.replace(/\.[^.]+$/, '');
+  }
+  const rd = new FileReader();
+  rd.onload = () => {
+    const res = String(rd.result || '');
+    _imgUploadB64 = res.includes(',') ? res.split(',', 2)[1] : res;
+    const im = new Image();
+    im.onload = () => {
+      _imgPreviewEl = im;
+      const emp = document.getElementById('img-preview-empty');
+      if (emp) emp.style.display = 'none';
+      drawImageDraftPreview();
+    };
+    im.src = res;
+  };
+  rd.readAsDataURL(file);
+}
+
+(function initImgDropAndPaste() {
+  const dz = document.getElementById('img-dropzone');
+  if (dz) {
+    dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+    dz.addEventListener('drop', e => {
+      e.preventDefault();
+      dz.classList.remove('drag');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) onImgMapFilePicked(f);
+    });
+  }
+  window.addEventListener('paste', e => {
+    const tab = document.getElementById('tab-builder');
+    if (!tab || !tab.classList.contains('active')) return;
+    const items = e.clipboardData?.items || [];
+    for (const it of items) {
+      if (it.type && it.type.startsWith('image/')) {
+        const f = it.getAsFile();
+        if (f) {
+          onImgMapFilePicked(f);
+          toast('Скрін карти вставлено з буфера обміну!');
+          break;
+        }
+      }
+    }
+  });
+})();
+
+async function analyzeImageMapFromUI() {
+  if (!_imgUploadB64) {
+    toast('Спочатку завантажте або вставте (Ctrl+V) скрін карти');
+    return;
+  }
+  const btn = document.getElementById('img-analyze-btn');
+  if (btn) btn.disabled = true;
+  toast('Розпізнавання контурів, країн та назв (Tesseract OCR)…');
+  try {
+    const res = await api('/api/analyze_map_image', {
+      filename: _imgUploadName,
+      content_b64: _imgUploadB64,
+      name: document.getElementById('img-world-name')?.value?.trim() || '',
+      max_states: Number(document.getElementById('img-max-states')?.value) || 10,
+      year: Number(document.getElementById('img-year')?.value) || 1000,
+      era: document.getElementById('img-era')?.value?.trim() || 'В.Е.',
+    });
+    if (res.error) {
+      toast(res.error);
+      return;
+    }
+    _imgDraft = res.draft;
+    renderImageDraft();
+    document.getElementById('img-draft-panel').style.display = 'block';
+    toast(`Розпізнано держав: ${_imgDraft.states.length}, міст: ${_imgDraft.burgs.length}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function drawImageDraftPreview() {
+  const cv = document.getElementById('img-draft-canvas');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const w = _imgDraft?.width || _imgPreviewEl?.naturalWidth || 640;
+  const h = _imgDraft?.height || _imgPreviewEl?.naturalHeight || 360;
+  cv.width = w;
+  cv.height = h;
+  ctx.clearRect(0, 0, w, h);
+  if (_imgPreviewEl) {
+    ctx.drawImage(_imgPreviewEl, 0, 0, w, h);
+  }
+  if (!_imgDraft) return;
+  const alpha = Number(document.getElementById('img-draft-alpha')?.value ?? 0.6);
+  ctx.save();
+  ctx.globalAlpha = Number.isFinite(alpha) ? alpha : 0.6;
+  for (const st of (_imgDraft.states || [])) {
+    if (st.merge_into != null) continue;
+    const poly = st.polygon || [];
+    if (poly.length < 3) continue;
+    ctx.fillStyle = st.color || '#6b8fd4';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    poly.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1]));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.globalAlpha = Math.min(1, alpha + 0.25);
+  ctx.strokeStyle = '#68d8ff';
+  ctx.lineWidth = 2.5;
+  for (const r of (_imgDraft.custom_geo?.rivers || [])) {
+    if (r.length < 2) continue;
+    ctx.beginPath();
+    r.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1]));
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  for (const st of (_imgDraft.states || [])) {
+    if (st.merge_into != null) continue;
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.lineWidth = 4;
+    ctx.strokeText(st.uk || st.name, st.cx, st.cy);
+    ctx.fillStyle = '#fff6e0';
+    ctx.fillText(st.uk || st.name, st.cx, st.cy);
+  }
+  for (const b of (_imgDraft.burgs || [])) {
+    ctx.fillStyle = b.capital ? '#ffd166' : '#ffffff';
+    ctx.strokeStyle = '#060a10';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.capital ? 7 : 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+}
+
+function renderImageDraft() {
+  if (!_imgDraft) return;
+  const stStats = document.getElementById('img-draft-stats');
+  if (stStats) {
+    const st = _imgDraft.stats || {};
+    stStats.textContent = `Держав: ${_imgDraft.states.length} · Міст: ${_imgDraft.burgs.length} · Острови/материки: ${st.land_polys ?? 0} · Озера: ${st.lakes_count ?? 0} · OCR слів: ${st.ocr_words ?? 0}`;
+  }
+  const activeStates = (_imgDraft.states || []).filter(s => s.merge_into == null);
+  const forms = ['Королівство', 'Республіка', 'Імперія', 'Князівство', 'Герцогство', 'Теократія', 'Вільне місто'];
+  const stBox = document.getElementById('img-draft-states');
+  if (stBox) {
+    stBox.innerHTML = (_imgDraft.states || []).map((s, idx) => {
+      const formOpts = forms.map(f => `<option value="${escHtml(f)}" ${s.gov_text === f ? 'selected' : ''}>${escHtml(f)}</option>`).join('');
+      const mergeOpts = '<option value="">— Окрема —</option>' +
+        activeStates.filter(x => x.id !== s.id).map(x => `<option value="${x.id}" ${Number(s.merge_into) === x.id ? 'selected' : ''}>↳ ${escHtml(x.uk)}</option>`).join('');
+      return `<div class="j-row builder-row" style="gap:5px">
+        <input type="color" value="${escHtml(s.color || '#6b8fd4')}" oninput="updateDraftState(${jsArg(idx)},'color',this.value)">
+        <input value="${escHtml(s.uk)}" style="flex:1;min-width:110px" oninput="updateDraftState(${jsArg(idx)},'uk',this.value)">
+        <select onchange="updateDraftState(${jsArg(idx)},'gov_text',this.value)" style="max-width:120px">${formOpts}</select>
+        <select onchange="updateDraftState(${jsArg(idx)},'merge_into',this.value?Number(this.value):null)" style="max-width:125px" title="Об’єднати з іншою державою">${mergeOpts}</select>
+        <span class="muted" style="font-size:11px;white-space:nowrap">${s.area_pct ?? 0}%</span>
+        <button class="danger" onclick="deleteDraftState(${jsArg(idx)})">✕</button>
+      </div>`;
+    }).join('') || '<p class="muted">Держав не знайдено</p>';
+  }
+  const bBox = document.getElementById('img-draft-burgs');
+  if (bBox) {
+    bBox.innerHTML = (_imgDraft.burgs || []).map((b, idx) => {
+      const stOpts = activeStates.map(s => `<option value="${s.id}" ${Number(b.state) === s.id ? 'selected' : ''}>${escHtml(s.uk)}</option>`).join('');
+      return `<div class="j-row builder-row" style="gap:5px">
+        <input value="${escHtml(b.uk)}" style="flex:1;min-width:100px" oninput="updateDraftBurg(${jsArg(idx)},'uk',this.value)">
+        <select onchange="updateDraftBurg(${jsArg(idx)},'state',Number(this.value))" style="max-width:130px">${stOpts}</select>
+        <input type="number" step="0.5" value="${escHtml(b.pop ?? 10)}" style="width:56px" title="Населення (тис.)" oninput="updateDraftBurg(${jsArg(idx)},'pop',Number(this.value))">
+        <label title="Столиця"><input type="checkbox" ${b.capital ? 'checked' : ''} onchange="updateDraftBurg(${jsArg(idx)},'capital',this.checked)">★</label>
+        <label title="Порт"><input type="checkbox" ${b.port ? 'checked' : ''} onchange="updateDraftBurg(${jsArg(idx)},'port',this.checked)">⚓</label>
+        <button class="danger" onclick="deleteDraftBurg(${jsArg(idx)})">✕</button>
+      </div>`;
+    }).join('') || '<p class="muted">Міст немає</p>';
+  }
+  drawImageDraftPreview();
+}
+
+function updateDraftState(idx, field, val) {
+  if (!_imgDraft?.states?.[idx]) return;
+  _imgDraft.states[idx][field] = val;
+  if (field === 'merge_into') renderImageDraft();
+  else drawImageDraftPreview();
+}
+function deleteDraftState(idx) {
+  if (!_imgDraft?.states || _imgDraft.states.length <= 1) { toast('Має лишитися хоча б 1 держава'); return; }
+  const removed = _imgDraft.states.splice(idx, 1)[0];
+  if (removed) {
+    const fallbackId = _imgDraft.states[0].id;
+    (_imgDraft.burgs || []).forEach(b => { if (b.state === removed.id) b.state = fallbackId; });
+  }
+  renderImageDraft();
+}
+function updateDraftBurg(idx, field, val) {
+  if (!_imgDraft?.burgs?.[idx]) return;
+  _imgDraft.burgs[idx][field] = val;
+  drawImageDraftPreview();
+}
+function deleteDraftBurg(idx) {
+  if (!_imgDraft?.burgs) return;
+  _imgDraft.burgs.splice(idx, 1);
+  renderImageDraft();
+}
+function addDraftBurg() {
+  if (!_imgDraft || !_imgDraft.states?.length) return;
+  const st = _imgDraft.states.find(s => s.merge_into == null) || _imgDraft.states[0];
+  _imgDraft.burgs.push({
+    id: (_imgDraft.burgs.length + 1),
+    uk: `Місто ${_imgDraft.burgs.length + 1}`,
+    state: st.id,
+    x: st.cx,
+    y: st.cy,
+    pop: 10,
+    capital: false,
+    port: Boolean(st.coast),
+  });
+  renderImageDraft();
+}
+async function finalizeImageDraft() {
+  if (!_imgDraft) return;
+  toast('Створення світу та калібрування економіки…');
+  const res = await api('/api/finalize_map_image', { draft: _imgDraft });
+  if (res.error) { toast(res.error); return; }
+  _imgDraft = null;
+  document.getElementById('img-draft-panel').style.display = 'none';
+  window._dndInited = false;
+  GEO.ready = false;
+  view.userMoved = false;
+  await refresh();
+  toast(res.message || 'Світ зі скріна створено!');
+  showTab('overview');
+}
+
+// ---------------- ІМПОРТ ТЕКСТУ ТА НОТАТОК ІЗ OBSIDIAN
+let _obsFiles = [];
+let _obsParsed = null;
+
+async function onObsidianFilesPicked(fileList) {
+  const files = Array.from(fileList || []).filter(f => /\.(md|txt)$/i.test(f.name || ''));
+  if (!files.length) { toast('Оберіть файли .md або .txt'); return; }
+  _obsFiles = [];
+  for (const f of files) {
+    try {
+      const content = await f.text();
+      _obsFiles.push({ name: f.name, content });
+    } catch (_) {}
+  }
+  const lbl = document.getElementById('obs-file-label');
+  if (lbl) lbl.textContent = `Обрано файлів: ${_obsFiles.length} (${_obsFiles.map(x => x.name).slice(0, 3).join(', ')}${_obsFiles.length > 3 ? '…' : ''})`;
+  if (_obsFiles.length === 1 && !document.getElementById('obs-md-in').value.trim()) {
+    document.getElementById('obs-md-in').value = _obsFiles[0].content;
+  }
+  await parseObsidianTextFromUI();
+}
+
+(function initObsDropzone() {
+  const dz = document.getElementById('obs-dropzone');
+  if (!dz) return;
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault();
+    dz.classList.remove('drag');
+    if (e.dataTransfer?.files?.length) onObsidianFilesPicked(e.dataTransfer.files);
+  });
+})();
+
+let _obsActiveCat = 'states';
+let _obsExtraTitle = '';
+
+function fillObsidianExample() {
+  const sample = [
+    'Король - Валеріан Грімвальд',
+    'Принц - Драко Грімвальд',
+    'Тип правління - Абсолютна Монархія',
+    'Столиця - Грім',
+    'Королівство Талфальд утримує гірські перевали на півночі та торгує залізом і вином.',
+    '',
+    'Короткий опис історії і війн:',
+    '- **2750 Е.С.:** **Заснування.** Валеріан I проголошує створення держави після перемоги над Гірськими Велетнями.',
+    '- **Сталевий Пакт:** Укладення союзу між п’ятьма аристократичними родами.',
+    '',
+    '### 1. «Королівство» Сад',
+    '- **Центральне місто:** Нартек (*Nartec*) | **Населення:** ~107,000',
+    '',
+    '## Зачіпки для Гравців (Adventure Hooks)',
+    '* **Таємниця фоліанта:** З архіву Башти Грому зник стародавній гримуар; нагорода 250 зм.',
+  ].join('\n');
+  document.getElementById('obs-md-in').value = sample;
+  _obsFiles = [];
+}
+
+function setObsActiveCat(cat) {
+  _obsActiveCat = cat;
+  renderObsidianPreview(_obsParsed, _obsExtraTitle);
+}
+
+function updateObsParsedItem(cat, idx, field, val) {
+  if (!_obsParsed?.[cat]?.[idx]) return;
+  _obsParsed[cat][idx][field] = val;
+}
+
+function deleteObsParsedItem(cat, idx) {
+  if (!_obsParsed?.[cat]) return;
+  _obsParsed[cat].splice(idx, 1);
+  if (_obsParsed.summary) _obsParsed.summary[cat] = _obsParsed[cat].length;
+  renderObsidianPreview(_obsParsed, _obsExtraTitle);
+}
+
+function addObsParsedItem(cat) {
+  if (!_obsParsed) return;
+  _obsParsed[cat] = _obsParsed[cat] || [];
+  const defState = _obsParsed.states?.[0]?.uk || '';
+  const templates = {
+    states: { uk: 'Нова Держава', gov_text: 'Королівство', capital_name: '', ruler_name: '', lore: '', source: 'ручне' },
+    burgs: { uk: 'Нове Місто', state: defState, pop: 10, capital: false, port: false, source: 'ручне' },
+    provinces: { uk: 'Нова Провінція', state: defState, governor_name: '', specialty: '', source: 'ручне' },
+    npcs: { name: 'Новий Персонаж', role: 'Радник', state_uk: defState, location: defState, hook: '', source: 'ручне' },
+    quests: { title: 'Нова зачіпка', location: defState || 'Світ', state_uk: defState, reward: '100 зм', text: '', source: 'ручне' },
+    markers: { name: 'Нова локація', type: 'ruins', source: 'ручне' },
+    goods: { name: 'Новий товар', kind: 'raw', value: 5, source: 'ручне' },
+  };
+  if (templates[cat]) _obsParsed[cat].push(templates[cat]);
+  if (_obsParsed.summary) _obsParsed.summary[cat] = _obsParsed[cat].length;
+  renderObsidianPreview(_obsParsed, _obsExtraTitle);
+}
+
+function _renderObsTableRows(cat, items) {
+  if (!items.length) {
+    return `<p class="muted" style="margin:8px 0">У цій категорії нічого не знайдено. Можете додати рядок кнопкою «+ Додати» вище.</p>`;
+  }
+  return items.map((it, idx) => {
+    const srcBadge = it.source ? `<span class="tag" style="font-size:10px;opacity:.82" title="Джерело">${escHtml(it.source)}</span>` : '';
+    const delBtn = `<button class="danger" onclick="deleteObsParsedItem(${jsArg(cat)},${jsArg(idx)})" title="Видалити з імпорту">✕</button>`;
+    if (cat === 'states') {
+      return `<div class="j-row" style="padding:6px 4px">
+        <div class="builder-row" style="gap:5px;flex-wrap:wrap">
+          <input value="${escHtml(it.uk || '')}" placeholder="Держава" style="flex:1;min-width:120px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'uk',this.value)">
+          <input value="${escHtml(it.gov_text || '')}" placeholder="Устрій" style="width:115px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'gov_text',this.value)">
+          <input value="${escHtml(it.capital_name || '')}" placeholder="Столиця" style="width:105px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'capital_name',this.value)">
+          <input value="${escHtml(it.ruler_name || '')}" placeholder="Правитель" style="width:120px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'ruler_name',this.value)">
+          ${srcBadge}${delBtn}
+        </div>
+        <input value="${escHtml(it.lore || '')}" placeholder="Короткий лор..." style="width:100%;margin-top:4px;font-size:11.5px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'lore',this.value)">
+      </div>`;
+    }
+    if (cat === 'burgs') {
+      return `<div class="j-row builder-row" style="gap:5px;flex-wrap:wrap">
+        <input value="${escHtml(it.uk || '')}" placeholder="Місто" style="flex:1;min-width:110px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'uk',this.value)">
+        <input value="${escHtml(it.state || '')}" placeholder="Держава" style="width:125px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'state',this.value)">
+        <input type="number" step="0.5" value="${escHtml(it.pop ?? 8)}" style="width:62px" title="Насел. тис." oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'pop',Number(this.value))">
+        <label title="Столиця"><input type="checkbox" ${it.capital ? 'checked' : ''} onchange="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'capital',this.checked)">★</label>
+        <label title="Порт"><input type="checkbox" ${it.port ? 'checked' : ''} onchange="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'port',this.checked)">⚓</label>
+        ${srcBadge}${delBtn}
+      </div>`;
+    }
+    if (cat === 'provinces') {
+      return `<div class="j-row builder-row" style="gap:5px;flex-wrap:wrap">
+        <input value="${escHtml(it.uk || '')}" placeholder="Провінція" style="flex:1;min-width:110px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'uk',this.value)">
+        <input value="${escHtml(it.state || '')}" placeholder="Держава" style="width:125px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'state',this.value)">
+        <input value="${escHtml(it.governor_name || '')}" placeholder="Намісник" style="width:120px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'governor_name',this.value)">
+        ${srcBadge}${delBtn}
+      </div>`;
+    }
+    if (cat === 'npcs') {
+      return `<div class="j-row" style="padding:6px 4px">
+        <div class="builder-row" style="gap:5px;flex-wrap:wrap">
+          <input value="${escHtml(it.name || '')}" placeholder="Ім'я NPC" style="flex:1;min-width:120px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'name',this.value)">
+          <input value="${escHtml(it.role || '')}" placeholder="Титул / Клас" style="width:120px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'role',this.value)">
+          <input value="${escHtml(it.state_uk || it.location || '')}" placeholder="Держава / Локація" style="width:125px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'state_uk',this.value);updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'location',this.value)">
+          ${srcBadge}${delBtn}
+        </div>
+        <input value="${escHtml(it.hook || '')}" placeholder="Опис / привід..." style="width:100%;margin-top:4px;font-size:11.5px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'hook',this.value)">
+      </div>`;
+    }
+    if (cat === 'quests') {
+      return `<div class="j-row" style="padding:6px 4px">
+        <div class="builder-row" style="gap:5px;flex-wrap:wrap">
+          <input value="${escHtml(it.title || '')}" placeholder="Назва квесту" style="flex:1;min-width:130px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'title',this.value)">
+          <input value="${escHtml(it.location || '')}" placeholder="Локація" style="width:110px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'location',this.value)">
+          <input value="${escHtml(it.reward || '')}" placeholder="Нагорода" style="width:95px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'reward',this.value)">
+          ${srcBadge}${delBtn}
+        </div>
+        <input value="${escHtml(it.text || '')}" placeholder="Опис зачіпки..." style="width:100%;margin-top:4px;font-size:11.5px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'text',this.value)">
+      </div>`;
+    }
+    if (cat === 'markers') {
+      return `<div class="j-row builder-row" style="gap:5px;flex-wrap:wrap">
+        <input value="${escHtml(it.name || '')}" placeholder="Назва маркера" style="flex:1;min-width:130px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'name',this.value)">
+        <input value="${escHtml(it.type || 'ruins')}" placeholder="Тип" style="width:95px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'type',this.value)">
+        ${srcBadge}${delBtn}
+      </div>`;
+    }
+    return `<div class="j-row builder-row" style="gap:5px;flex-wrap:wrap">
+      <input value="${escHtml(it.name || '')}" placeholder="Товар" style="flex:1;min-width:130px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'name',this.value)">
+      <input type="number" step="0.5" value="${escHtml(it.value ?? 5)}" style="width:74px" oninput="updateObsParsedItem(${jsArg(cat)},${jsArg(idx)},'value',Number(this.value))">
+      ${srcBadge}${delBtn}
+    </div>`;
+  }).join('');
+}
+
+function renderObsidianPreview(parsed, extraTitle) {
+  const sameObj = _obsParsed === parsed;
+  const prevChecks = {};
+  if (sameObj) {
+    ['states', 'burgs', 'provinces', 'npcs', 'quests', 'markers', 'goods', 'meta'].forEach(k => {
+      const el = document.getElementById(`obs-inc-${k}`);
+      if (el) prevChecks[k] = el.checked;
+    });
+  }
+  _obsParsed = parsed;
+  if (extraTitle !== undefined) _obsExtraTitle = extraTitle;
+  const box = document.getElementById('obs-preview-box');
+  if (!box || !parsed) return;
+
+  const tabs = [
+    ['states', 'Держави'],
+    ['burgs', 'Міста'],
+    ['provinces', 'Провінції'],
+    ['npcs', 'NPC'],
+    ['quests', 'Квести'],
+    ['markers', 'Маркери'],
+    ['goods', 'Товари'],
+  ];
+  if (!sameObj) {
+    const firstNonEmpty = tabs.find(([k]) => (parsed[k] || []).length > 0);
+    if (firstNonEmpty) _obsActiveCat = firstNonEmpty[0];
+  }
+
+  const metaEntries = Object.entries(parsed.world_meta || {}).map(([k, v]) => `${k}: ${v}`).join(', ');
+  const headerNote = _obsExtraTitle ? `<div style="margin-bottom:6px;color:var(--brass-bright)"><b>${escHtml(_obsExtraTitle)}</b></div>` : '';
+  const chkStrip = [...tabs, ['meta', 'Мета']].map(([k, lbl]) => {
+    const cnt = k === 'meta' ? Object.keys(parsed.world_meta || {}).length : (parsed[k] || []).length;
+    const isChecked = (k in prevChecks) ? prevChecks[k] : (cnt > 0);
+    return `<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;background:rgba(15,25,38,0.65);padding:2px 6px;border-radius:3px;border:1px solid var(--rule)">
+      <input type="checkbox" id="obs-inc-${k}" ${isChecked ? 'checked' : ''}>
+      <span>${escHtml(lbl)} (${cnt})</span>
+    </label>`;
+  }).join('');
+
+  const tabBar = tabs.map(([k, lbl]) => {
+    const cnt = (parsed[k] || []).length;
+    const cls = k === _obsActiveCat ? 'primary' : '';
+    return `<button type="button" class="${cls}" style="padding:3px 7px;font-size:11.5px" onclick="setObsActiveCat(${jsArg(k)})">${escHtml(lbl)} (${cnt})</button>`;
+  }).join('');
+
+  const activeItems = parsed[_obsActiveCat] || [];
+  const metaHtml = metaEntries ? `<div class="muted" style="font-size:11.5px;margin-top:4px">Метадані: ${escHtml(metaEntries)}</div>` : '';
+
+  box.innerHTML = `${headerNote}
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${chkStrip}</div>
+    ${metaHtml}
+    <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;align-items:center">
+      ${tabBar}
+      <button type="button" style="margin-left:auto;padding:3px 8px;font-size:11.5px" onclick="addObsParsedItem(${jsArg(_obsActiveCat)})">+ Додати</button>
+    </div>
+    <div class="scroll" style="max-height:220px;border:1px solid var(--rule);border-radius:3px;padding:4px 6px;background:rgba(4,8,13,0.65)">
+      ${_renderObsTableRows(_obsActiveCat, activeItems)}
+    </div>
+    <div class="row" style="margin:8px 0 0;justify-content:flex-end">
+      <button class="primary" onclick="applyObsidianPreviewFromUI()">✅ Застосувати перевірене у світ</button>
+    </div>`;
+}
+
+function _selectedObsIncludes() {
+  const keys = ['states', 'burgs', 'provinces', 'npcs', 'quests', 'markers', 'goods', 'meta'];
+  return keys.filter(k => Boolean(document.getElementById(`obs-inc-${k}`)?.checked));
+}
+
+async function parseObsidianTextFromUI() {
+  const text = document.getElementById('obs-md-in')?.value || '';
+  if (!text.trim() && !_obsFiles.length) { toast('Вставте текст нотатки або оберіть .md файл(и)'); return; }
+  const res = await api('/api/import_obsidian', { action: 'parse', text, files: _obsFiles });
+  if (res.error) { _toastApiErr(res); return; }
+  renderObsidianPreview(res.parsed, 'Розібрано з тексту / файлів Obsidian:');
+}
+
+async function applyObsidianTextDirect() {
+  const text = document.getElementById('obs-md-in')?.value || '';
+  if (!text.trim() && !_obsFiles.length) { toast('Вставте текст нотатки або оберіть .md файл(и)'); return; }
+  const res = await api('/api/import_obsidian', { action: 'apply', text, files: _obsFiles });
+  if (res.error) { _toastApiErr(res); return; }
+  toast(res.message || 'Дані з Obsidian імпортовано!');
+  window._dndInited = false;
+  GEO.ready = false;
+  await refresh();
+}
+
+async function scanObsidianVaultFromUI() {
+  const vault = document.getElementById('obs-vault-path')?.value?.trim() || '';
+  toast('Сканую сховище Obsidian…');
+  const res = await api('/api/import_obsidian', { action: 'scan_vault', vault });
+  if (res.error) { _toastApiErr(res); return; }
+  const p = res.parsed || {};
+  renderObsidianPreview(p, `Проскановано файлів: ${p.files_scanned || 0} (${res.vault || vault})`);
+}
+
+async function applyObsidianPreviewFromUI() {
+  if (!_obsParsed) { toast('Спочатку розберіть текст або проскануйте сховище'); return; }
+  const include = _selectedObsIncludes();
+  if (!include.length) { toast('Позначте хоча б одну категорію для імпорту'); return; }
+  const res = await api('/api/import_obsidian', { action: 'apply', parsed: _obsParsed, include });
+  if (res.error) { _toastApiErr(res); return; }
+  toast(res.message || 'Дані з Obsidian імпортовано!');
+  window._dndInited = false;
+  GEO.ready = false;
+  await refresh();
+}
+
+async function syncObsidianPassportsFromUI() {
+  const vault = document.getElementById('obs-vault-path')?.value?.trim() || '';
+  const res = await api('/api/sync_obsidian', vault ? { vault } : {});
+  toast(res.message || res.error || `Синхронізовано держав: ${res.count || 0}`);
+  if (!res.error) await refresh();
 }
 
 renderGuideUI();

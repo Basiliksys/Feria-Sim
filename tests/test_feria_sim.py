@@ -20,7 +20,7 @@ import urllib.request
 import zlib
 from unittest import mock
 
-from feria_sim import _accel as AC, cli, dnd_tools as DT, engine as E, events as EV, geography as GEO, gm as GM, importer as IM, lore_data as LD, map_builder as MB, politics as PO, report as RP, routes as RT, web, worldgen as WG
+from feria_sim import _accel as AC, cli, dnd_tools as DT, engine as E, events as EV, geography as GEO, gm as GM, image_mapper as IM_MAP, importer as IM, lore_data as LD, map_builder as MB, politics as PO, report as RP, routes as RT, web, worldgen as WG
 
 
 def _sample_vanilla_map_lines(with_svg=True):
@@ -1710,6 +1710,169 @@ class TestFeriaSim(unittest.TestCase):
                 cli.main(["foundry", "--out", foundry_dir])
                 cli.main(["sync-obsidian", "--vault", vault_dir])
 
+            # 2) Імпорт довільного тексту та сканування сховища Obsidian (.md)
+            user_vault = os.path.join(td, "user_obsidian")
+            os.makedirs(os.path.join(user_vault, "Країни"), exist_ok=True)
+            os.makedirs(os.path.join(user_vault, "NPC"), exist_ok=True)
+            ondia_md = (
+                "[[Континент Турс]][[Світ]]\n\n"
+                "# Імперія Ондія (Ondian Empire)\n\n"
+                "- **Столиця:** Буранвіль (*Bouranvile*) | **Тайли:** `D7`\n"
+                "- **Форма правління:** Феодальна Імперія\n"
+                "- **Культура:** Луаріанська (*Luarian*) | **Населення:** ~1,665,000\n"
+                "- **Провінції:** Буранвіль, Сейнін, [[Булуінемар]]\n"
+                "- **Головні міста:** Буранвіль, Сейнін, [[Булуінемар]]\n"
+            )
+            city_md = (
+                "[[Імперія Ондія]]\n\n"
+                "# Булуінемар (Buluinemar)\n\n"
+                "- **Належність:** [[Імперія Ондія]]\n"
+                "- **Координати карти:** `x: 620.5, y: 310.2`\n"
+                "- **Населення:** ~5,000 міщан\n\n"
+                "## Структура\n"
+                "* **Оніксова Вежа:** вежа Конклаву з кристалами та залізною брамою.\n\n"
+                "## Ключові Постаті та Персонажі (NPC)\n"
+                "* **Архімаг Валторн (*Valthorn*)**\n"
+                "  * *Посада:* Магістр-Резидент Вежі\n"
+                "  * *Характер:* Крижаний інтелектуал.\n\n"
+                "## Зачіпки для Гравців (Adventure Hooks)\n"
+                "* **Таємниця фоліанта:** З архіву Башти зник гримуар; нагорода 250 зм.\n"
+            )
+            npc_md = (
+                "Ім'я: Сер Годфрі де Сейнін\n"
+                "Раса: Людина\n"
+                "Клас: Паладин\n"
+                "Рівень: 13\n"
+                "Опис: Шукає союзників для захисту кордону.\n"
+                "Теги: #Ондія #Паладин\n\n---\n"
+            )
+            with open(os.path.join(user_vault, "Країни", "Ондія.md"), "w", encoding="utf-8") as f:
+                f.write(ondia_md)
+            with open(os.path.join(user_vault, "Країни", "Булуінемар.md"), "w", encoding="utf-8") as f:
+                f.write(city_md)
+            with open(os.path.join(user_vault, "NPC", "Лицарі.md"), "w", encoding="utf-8") as f:
+                f.write(npc_md)
+
+            parsed_city = RP.parse_obsidian_markdown(city_md, filename="Булуінемар.md")
+            self.assertEqual(parsed_city["burgs"][0]["uk"], "Булуінемар")
+            self.assertEqual(parsed_city["burgs"][0]["x"], 620.5)
+            self.assertGreaterEqual(len(parsed_city["markers"]), 1)
+            self.assertEqual(parsed_city["quests"][0]["title"], "Таємниця фоліанта")
+
+            scanned = RP.scan_obsidian_vault(user_vault, sim=app.sim)
+            self.assertEqual(scanned["files_scanned"], 3)
+            self.assertTrue(any("Ондія" in s["uk"] for s in scanned["states"]))
+            self.assertTrue(any(b["uk"] == "Булуінемар" for b in scanned["burgs"]))
+            self.assertGreaterEqual(len(scanned["npcs"]), 2)
+            self.assertGreaterEqual(len(scanned["quests"]), 1)
+
+            app.geo_file = os.path.join(td, "geo_obs.json")
+            srv = web.ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(app))
+            port = srv.server_address[1]
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                def _post_obs(body):
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/import_obsidian",
+                        data=json.dumps(body).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        return json.loads(r.read().decode("utf-8"))
+
+                r_parse = _post_obs({"action": "parse", "text": ondia_md})
+                self.assertTrue(r_parse["ok"])
+                self.assertGreaterEqual(r_parse["parsed"]["summary"]["states"], 1)
+
+                r_scan = _post_obs({"action": "scan_vault", "vault": user_vault})
+                self.assertTrue(r_scan["ok"])
+                self.assertGreaterEqual(r_scan["parsed"]["summary"]["burgs"], 3)
+
+                r_apply = _post_obs({"action": "apply", "parsed": r_scan["parsed"]})
+                self.assertTrue(r_apply["ok"], r_apply)
+                self.assertGreaterEqual(r_apply["overview"]["custom_npcs_count"], 2)
+                self.assertGreaterEqual(r_apply["overview"]["custom_quests_count"], 1)
+                self.assertTrue(any(b["uk"] == "Булуінемар" for b in app.sim.burgs.values()))
+
+                hooks = DT.generate_quest_hooks(app.sim, limit=25)
+                self.assertTrue(any(h["title"] == "Таємниця фоліанта" for h in hooks))
+                gen_npc = DT.generate_npc(app.sim)
+                self.assertIn(gen_npc["name"], {"Архімаг Валторн", "Сер Годфрі де Сейнін"})
+
+                with mock.patch.object(cli, "WORLD_FILE", wpath), \
+                     mock.patch.object(cli, "JOURNAL_FILE", jpath), \
+                     mock.patch.object(cli, "OVERRIDES", ov_path), \
+                     mock.patch.object(cli, "GEO_FILE", app.geo_file), \
+                     mock.patch.object(cli, "_APP", None):
+                    cli.main(["sync-obsidian", "--file", os.path.join(user_vault, "Країни", "Ондія.md")])
+                    cli.main(["sync-obsidian", "--scan-all", "--vault", user_vault])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+            # 3) Неструктуровані нотатки: тире, контекст папок, багатосекційність, таблиця аристократів, ігнор чорнових цифр
+            talfald_txt = (
+                "Король - Валеріан Грімвальд\n"
+                "Принц - Драко Грімвальд\n"
+                "Тип правління - Абсолютна Монархія\n"
+                "Столиця - Грім\n"
+                "Короткий опис історії і війн:\n"
+                "- **2750 Е.С.:** **Заснування.** Валеріан I проголошує створення держави після перемоги над велетнями.\n"
+            )
+            p_tal = RP.parse_obsidian_markdown(
+                talfald_txt, filename="Країни/Континент Кірос/Талфальд/Основна інформація.md"
+            )
+            self.assertEqual(p_tal["states"][0]["uk"], "Талфальд")
+            self.assertEqual(p_tal["states"][0]["gov_text"], "Абсолютна Монархія")
+            self.assertEqual(p_tal["states"][0]["capital_name"], "Грім")
+            self.assertEqual(p_tal["states"][0]["ruler_name"], "Валеріан Грімвальд")
+            self.assertEqual(p_tal["states"][0]["continent"], "Кірос")
+            self.assertEqual(p_tal["states"][0]["source"], "Талфальд/Основна інформація.md")
+            self.assertTrue(any(n["name"] == "Валеріан Грімвальд" for n in p_tal["npcs"]))
+            self.assertTrue(any(n["name"] == "Драко Грімвальд" for n in p_tal["npcs"]))
+
+            multi_txt = (
+                "# Королівство Нулфод та Королівство Сад\n\n"
+                "### 1. «Королівство» Нулфод (міський пояс)\n"
+                "- **Центральне місто:** Хабігі (*Khabigi*) | **Населення:** ~200,000\n\n"
+                "### 2. «Королівство» Сад (фортеця Нартек)\n"
+                "- **Центральне місто:** Нартек (*Nartec*) | **Населення:** ~107,000\n"
+            )
+            p_multi = RP.parse_obsidian_markdown(multi_txt, filename="Нулфод_Сад.md")
+            self.assertGreaterEqual(len(p_multi["states"]), 2)
+            multi_cities = {b["uk"] for b in p_multi["burgs"]}
+            self.assertTrue({"Хабігі", "Нартек"}.issubset(multi_cities))
+
+            arist_txt = (
+                "### Аристократія та Лорди Королівства Тілбрід\n"
+                "| **Дім (Родина)** | **Голова роду та титул** | **Резиденція / Регіон** | **Політична позиція** |\n"
+                "|---|---|---|---|\n"
+                "| **Дім Тілбрід** | **Король Олден Тілбрід** | Місто Реатон (_Reaton_) | Тримає серце лісу |\n"
+                "| **Дім Халінг** | **Маркграфиня Беатріс Халінг** | Землі Халінг (_Haling_) | Тримає південне узбережжя |\n"
+            )
+            p_ar = RP.parse_obsidian_markdown(arist_txt, filename="Аристократи.md")
+            self.assertEqual(p_ar["states"][0]["uk"], "Королівство Тілбрід")
+            self.assertEqual(p_ar["states"][0]["ruler_name"], "Олден Тілбрід")
+            self.assertTrue(any(b["uk"] == "Реатон" for b in p_ar["burgs"]))
+            self.assertTrue(any(pr["uk"] == "Халінг" for pr in p_ar["provinces"]))
+            self.assertEqual(len(p_ar["npcs"]), 2)
+
+            scratch_txt = (
+                "Управляючий - Альрік фон Штейн 1200 зм/м\n"
+                "Стража(тимчасова)-228 людей - Жалування 6 зм/м\n"
+                "Казна - 2600\n"
+                "30 -шт свиней(1зм/шт)\n"
+                "30- Кузнеців\n"
+                "Канцелярії 7 Грудня 3251 - 2 місяці\n"
+            )
+            p_scr = RP.parse_obsidian_markdown(scratch_txt, filename="Сулкун/Центр/Сулкун(Столиця).md")
+            self.assertTrue(any(b["uk"] == "Сулкун" and b["capital"] for b in p_scr["burgs"]))
+            self.assertTrue(any(n["name"].startswith("Альрік") for n in p_scr["npcs"]))
+            self.assertFalse(any("свиней" in b["uk"].lower() or "кузнец" in b["uk"].lower() for b in p_scr["burgs"]))
+            self.assertNotIn("2600", p_scr["burgs"][0].get("lore", ""))
+
     def test_create_custom_map_procedural_and_blank(self):
         """Генератор власних карт: процедурний світ та чисте полотно, збереження у бібліотеку та повторний імпорт."""
         with tempfile.TemporaryDirectory() as td:
@@ -2035,6 +2198,192 @@ class TestFeriaSim(unittest.TestCase):
             new_w = next(w for x, idx, w, _d, _s in RT.market_graph(sim)[sim.edges[ei]["a"]]
                          if idx == ei)
             self.assertLess(new_w, base_w)
+
+    def test_image_mapper_segmentation_ocr_and_finalize(self):
+        import base64
+        import io
+        import json
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from unittest.mock import patch
+        from PIL import Image, ImageDraw
+
+        # 1. Без бінарника Tesseract видає зрозумілу помилку
+        with patch.object(IM_MAP, "find_tesseract", return_value=None):
+            with self.assertRaises(ValueError) as ctx:
+                IM_MAP.require_tesseract()
+            self.assertIn("Tesseract", str(ctx.exception))
+
+        # 2. Синтетична карта 640x400: океан, суша, 3 кольорові держави, озеро
+        w_px, h_px = 640, 400
+        img = Image.new("RGB", (w_px, h_px), (24, 69, 110))
+        drw = ImageDraw.Draw(img)
+        drw.rectangle([60, 50, 230, 340], fill=(201, 84, 84))     # західна країна
+        drw.rectangle([235, 50, 405, 340], fill=(212, 177, 87))   # центральна країна
+        drw.rectangle([410, 50, 580, 340], fill=(60, 156, 154))   # східна країна
+        drw.ellipse([295, 110, 345, 160], fill=(24, 69, 110))     # внутрішнє озеро
+        drw.ellipse([138, 226, 150, 238], fill=(20, 20, 20))      # крапка міста у західній країні
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        png_bytes = buf.getvalue()
+
+        fake_ocr = [
+            {"text": "Валорія", "x": 110, "y": 130, "w": 90, "h": 28, "cx": 145.0, "cy": 144.0, "conf": 95},
+            {"text": "Рівен", "x": 130, "y": 244, "w": 45, "h": 12, "cx": 152.0, "cy": 250.0, "conf": 91},
+            {"text": "Солярія", "x": 280, "y": 230, "w": 90, "h": 28, "cx": 320.0, "cy": 244.0, "conf": 94},
+            {"text": "Елдорія", "x": 450, "y": 170, "w": 95, "h": 28, "cx": 495.0, "cy": 184.0, "conf": 93},
+        ]
+
+        with patch.object(IM_MAP, "find_tesseract", return_value="tesseract"), \
+             patch.object(IM_MAP, "run_tesseract_tsv", return_value=fake_ocr):
+            draft = IM_MAP.analyze_map_image(
+                png_bytes,
+                filename="test_map.png",
+                params={"world_name": "Карта Зі Скріна", "width": 1200, "height": 800},
+                bg_filename="imgbg_test123.png",
+            )
+            self.assertEqual(draft["world_name"], "Карта Зі Скріна")
+            self.assertGreaterEqual(len(draft["custom_geo"]["land"]), 1)
+            self.assertGreaterEqual(len(draft["custom_geo"]["lakes"]), 1)
+            self.assertGreaterEqual(len(draft["states"]), 3)
+            state_names = {s["name"] for s in draft["states"]}
+            self.assertTrue({"Валорія", "Солярія", "Елдорія"}.issubset(state_names))
+            burg_names = {b["uk"] for b in draft["burgs"]}
+            self.assertIn("Рівен", burg_names)
+
+            # 3. HTTP-цикл: /api/analyze_map_image -> редагування -> /api/finalize_map_image -> /api/map_bg
+            with tempfile.TemporaryDirectory() as td:
+                _, wpath, jpath, _, _ = _build_calibrated_test_world(td, seed=11)
+                state_app = web.AppState(wpath, jpath)
+                state_app.overrides_file = os.path.join(td, "overrides.json")
+                state_app.geo_file = os.path.join(td, "geo.json")
+                state_app.maps_dir = os.path.join(td, "maps")
+                handler_cls = web.make_handler(state_app)
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+                port = srv.server_address[1]
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                try:
+                    req1 = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/analyze_map_image",
+                        data=json.dumps({
+                            "filename": "world_shot.png",
+                            "content_b64": "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"),
+                            "world_name": "Імперія Скріна",
+                            "max_states": 12,
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req1, timeout=10) as resp1:
+                        res1 = json.loads(resp1.read().decode("utf-8"))
+                    self.assertTrue(res1.get("ok"), res1)
+                    api_draft = res1["draft"]
+                    self.assertTrue(api_draft["bg_image"].startswith("imgbg_"))
+                    if len(api_draft["states"]) > 3:
+                        api_draft["states"][3]["merge_into"] = api_draft["states"][0]["id"]
+                    api_draft["states"][0]["uk"] = "Королівство Валорія"
+
+                    req2 = urllib.request.Request(
+                        f"http://127.0.0.1:{port}/api/finalize_map_image",
+                        data=json.dumps({"draft": api_draft}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req2, timeout=10) as resp2:
+                        res2 = json.loads(resp2.read().decode("utf-8"))
+                    self.assertTrue(res2.get("ok"), res2)
+                    ov = res2["overview"]
+                    self.assertEqual(ov["bg_image"], api_draft["bg_image"])
+                    self.assertGreaterEqual(len(ov["states"]), 3)
+                    self.assertTrue(os.path.isfile(res2["saved_path"]))
+                    with open(state_app.geo_file, encoding="utf-8") as gf:
+                        geo = json.load(gf)
+                    self.assertTrue(geo.get("states"))
+                    self.assertGreaterEqual(len(geo["states"]), 3)
+                    self.assertTrue(geo.get("land"))
+
+                    with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port}/api/map_bg?file={api_draft['bg_image']}",
+                        timeout=10,
+                    ) as bg_resp:
+                        self.assertEqual(bg_resp.status, 200)
+                        self.assertEqual(bg_resp.headers.get("Content-Type"), "image/png")
+                        self.assertEqual(bg_resp.read(), png_bytes)
+
+                    state_app.sim.run(2)
+                    self.assertEqual(state_app.sim.w["date"]["month"], 3)
+
+                    # 4. Перевірка ocr_status, setup_ocr_environment (без адмін-прав) та POST /api/setup_ocr
+                    ov_now = state_app.overview()
+                    self.assertIn("ocr_status", ov_now)
+
+                    tess_dir = os.path.join(td, "tessdata_local")
+
+                    class _FakeResp:
+                        def __init__(self, payload):
+                            self._payload = payload
+
+                        def read(self):
+                            return self._payload
+
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *a):
+                            return False
+
+                    fake_bin_dir = os.path.join(td, "fake_tess")
+                    os.makedirs(os.path.join(fake_bin_dir, "tessdata"), exist_ok=True)
+                    fake_exe = os.path.join(fake_bin_dir, "tesseract.exe")
+                    with open(fake_exe, "wb") as fx:
+                        fx.write(b"MZ")
+                    with open(os.path.join(fake_bin_dir, "tessdata", "eng.traineddata"), "wb") as fe:
+                        fe.write(b"ENG" * 4000)
+
+                    orig_urlopen = urllib.request.urlopen
+
+                    def _fake_urlopen(url, *args, **kwargs):
+                        if str(url) == IM_MAP.TESSDATA_UKR_URL:
+                            return _FakeResp(b"UKR" * 4500)
+                        return orig_urlopen(url, *args, **kwargs)
+
+                    with patch.object(IM_MAP, "find_tesseract", return_value=fake_exe), \
+                         patch.object(urllib.request, "urlopen", side_effect=_fake_urlopen):
+                        res_ocr = IM_MAP.setup_ocr_environment(
+                            install_tesseract=False, download_ukr=True, local_dir=tess_dir
+                        )
+                        self.assertTrue(res_ocr["ok"], res_ocr)
+                        self.assertTrue(res_ocr["status"]["has_ukr"])
+                        self.assertTrue(res_ocr["status"]["has_eng"])
+                        self.assertTrue(os.path.isfile(os.path.join(tess_dir, "ukr.traineddata")))
+
+                        req_setup = urllib.request.Request(
+                            f"http://127.0.0.1:{port}/api/setup_ocr",
+                            data=json.dumps({"install_tesseract": False, "download_ukr": True}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with orig_urlopen(req_setup, timeout=10) as sr:
+                            sr_data = json.loads(sr.read().decode("utf-8"))
+                        self.assertTrue(sr_data.get("ok"), sr_data)
+                        self.assertTrue(sr_data["status"]["has_ukr"])
+
+                    # 5. Перевірка автоматичної ініціалізації світу при чистому старті
+                    boot_dir = os.path.join(td, "fresh_boot")
+                    boot_w = os.path.join(boot_dir, "world.json")
+                    boot_j = os.path.join(boot_dir, "journal.jsonl")
+                    with patch.object(web, "resolve_default_map", return_value=""):
+                        mode1 = web.ensure_initial_world(boot_w, boot_j)
+                        mode2 = web.ensure_initial_world(boot_w, boot_j)
+                    self.assertEqual(mode1, "procedural")
+                    self.assertEqual(mode2, "existing")
+                    self.assertTrue(os.path.isfile(boot_w))
+                    self.assertTrue(os.path.isfile(os.path.join(boot_dir, "map_geo.json")))
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
 
 
 if __name__ == "__main__":

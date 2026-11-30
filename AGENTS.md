@@ -26,13 +26,16 @@ pytest -v
 ruff check --select E9,F,B feria_sim tests
 python .agents/skills/feria-context-sync/scripts/check_context.py
 
-# Переініціалізація світу з .map (генерує save/world.json і save/map_geo.json)
+# Швидкий сетап середовища, Tesseract OCR (ukr+eng у save/tessdata) та стартового світу
+python -m feria_sim setup
+
+# Переініціалізація світу (з .map або авто-процедурного світу, якщо --map не вказано)
 python -m feria_sim init
 
 # Прогін симуляції й оновлення Obsidian-нотаток
 python -m feria_sim run --months 3 --report
 
-# Веб-панель (локально 127.0.0.1:8765)
+# Веб-панель (локально 127.0.0.1:8765; за потреби авто-ініціалізує світ; у Windows також start_feria.bat)
 python -m feria_sim serve --no-browser
 ```
 
@@ -45,7 +48,8 @@ python -m feria_sim serve --no-browser
 | `feria_sim/_accel.py` | Опціональний шар прискорення й валідації (`orjson`, `numpy`, `lxml`, `shapely`, `pydantic`) із суворим stdlib-фолбеком та `assert_finite()` | Єдина точка опціональних імпортів |
 | `feria_sim/engine.py` | Клас `Sim`, тик (`tick()`), виробництво, попарна торгівля, каравани, споживання, ціни, населення, історія, `_intkeys`, `save_world` / `load_world` | Ядро економіки та міграції старих сейвів |
 | `feria_sim/importer.py` | Парсер Azgaar `.map`, `.map.gz`, FMG JSON, синтез економіки для ванільних карт, екстрактор SVG/hull у `map_geo.json` (включно з `prov_borders`) | Вхід із карт |
-| `feria_sim/map_builder.py` | Конструктор власних карт (процедурних або чистого полотна), генератор геометрії Вороного/hull (`rebuild_custom_geometry`), CRUD держав/міст/провінцій/доріг/маркерів/товарів/рельєфу, імпорт/експорт JSON | Повноцінне створення й редагування світів |
+| `feria_sim/map_builder.py` | Конструктор власних карт (процедурних або чистого полотна), генератор геометрії Вороного/hull (`rebuild_custom_geometry`, включно з підтримкою `state_polys` зі скріншотів), CRUD держав/міст/провінцій/доріг/маркерів/товарів/рельєфу, імпорт/експорт JSON | Повноцінне створення й редагування світів |
+| `feria_sim/image_mapper.py` | Конвеєр «Скрін → Світ»: сегментація океану/суші/озер/річок і політичних територій (`PIL`/`numpy`/`cv2`), OCR-розпізнавання назв держав і міст через локальний **Tesseract OCR** (`ukr+eng` з фолбеком на `eng`; встановлення на Windows: `winget install UB-Mannheim.TesseractOCR`), чернетка з верифікацією та `finalize_image_world` | Імпорт світу зі скріншота карти |
 | `feria_sim/gm.py` | Неруйнівний шар правок Майстра гри (`world["gm_edits"]` v1): булавки/нотатки на карті, надбавка попиту ринків, стан/пропускна здатність ребер (`effective_edge`), кастомні магістралі (`id >= 1000`) | Сумісний зі збереженням Undo й експортується у `GM-нотатки.md` |
 | `feria_sim/geography.py` | Похідна географія (`world["geography"]`): кліматичні пояси (`polar/cold/temperate/tropical`), біом ринку, узбережжя/річки, регіональні сигнатури | Працює без збереження масиву клітинок |
 | `feria_sim/routes.py` | Граф ринкових шляхів (`market_graph`, `shortest_path`), 4-рівнева еволюція доріг (`prospective -> trail -> road -> highway`, `condition`), споруди (`BUILDINGS_CATALOG`), авто-інвестиції (`step_infrastructure`), магістралі (`generate_highways`) | Спільні дороги для караванів, ШІ-будівництва й D&D-маршрутів |
@@ -56,7 +60,7 @@ python -m feria_sim serve --no-browser
 | `feria_sim/dnd_tools.py` | Роздрібні ціни (`1 зм = 100 мм`) з урахуванням репутації/Чорного ринку/Вежі магів, крамниця, маршрути (`travel_route`), трекер загону (`party`, активи `PARTY_ASSET_CATALOG`, генератор сцен `generate_scene`), квести, NPC | Повноцінний D&D-шар для ГМ |
 | `feria_sim/web.py` | Потокобезпечний `AppState`, Undo-стек (`save/undo/`), слоти/fork (`save/slots/`), локальний HTTP-сервер, валідація/CSP/Origin-захист | Усі `GET /api/*` і `POST /api/*` (включно з дипломатією, загоном, хронікою, Obsidian/Foundry) |
 | `feria_sim/ui.html` | Однофайловий фронтенд (Canvas-карта з історичним літописом, магістралями/контрабандою/біженцями/партією, таблиці, графіки, D&D-стіл із загоном, модалки провінцій і миру, редактор конфігу й overrides) | Без зовнішніх JS/CSS бібліотек |
-| `feria_sim/report.py` | Двосторонній експорт/синхронізація Obsidian (`DnD1\D&D1\Симуляція`, зберігає `## Нотатки Майстра`), експорт JSON-пакетів Foundry VTT (`export_foundry_vtt`) | Не видаляє чужі `.md`-файли |
+| `feria_sim/report.py` | Двосторонній експорт/синхронізація Obsidian (`DnD1\D&D1\Симуляція`, зберігає `## Нотатки Майстра`), парсер/імпорт довільного тексту й сховища Obsidian (`parse_obsidian_markdown`, `scan_obsidian_vault`, `apply_obsidian_import`), експорт JSON-пакетів Foundry VTT (`export_foundry_vtt`) | Підтягує держави, міста, провінції, NPC і квести без видалення чужих `.md` |
 | `feria_sim/cli.py` | CLI-інтерфейс `python -m feria_sim ...` (включно з `build`, `pact`, `party`, `sync-obsidian`, `foundry`, `province`, `config`, `choice`, `npc`, `shop`, `fork`, `undo`) | Мутуючі команди пишуть в Undo через `AppState` |
 | `data/content_pack.json` | Дефолтний пак конфігу (`world.config`), перевизначення товарів і ваг подій | Змінюється без правки Python-коду |
 | `data/special_goods.json` | Каталог 12 регіональних спецтоварів (`id` 101..112) із прив'язкою до поясів/біомів/портів/річок | Підключається при `worldgen` |

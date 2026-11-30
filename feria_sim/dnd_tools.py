@@ -612,6 +612,27 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
                     return f"{pr['governor']['name']} ({pr['uk']})"
         return None
 
+    # 0. Імпортовані квестові зачіпки з Obsidian
+    for cq in (sim.w.get("custom_quests") or []):
+        if not isinstance(cq, dict) or not cq.get("title"):
+            continue
+        q_st = str(cq.get("state_uk") or "").strip().lower()
+        q_loc = str(cq.get("location") or "").strip().lower()
+        if sid_filter is not None and state_name_filter:
+            sf_low = state_name_filter.lower()
+            if sf_low not in q_st and q_st not in sf_low and sf_low not in q_loc:
+                continue
+        hooks.append(dict(
+            title=str(cq["title"])[:96],
+            category=str(cq.get("category") or "Нотатка Obsidian")[:40],
+            location=str(cq.get("location") or state_name_filter or "Світ")[:80],
+            state_uk=str(cq.get("state_uk") or state_name_filter or "Світ")[:80],
+            patron=str(cq.get("patron") or "Зі сховища Майстра")[:80],
+            reward=str(cq.get("reward") or "Нагорода за сюжетом")[:48],
+            urgency=str(cq.get("urgency") or "Звичайна")[:32],
+            text=str(cq.get("text") or "")[:300],
+        ))
+
     # 1. Активні події
     ev_patrons = {
         "mine_collapse": ("Гільдія рудокопів", "Економіка", "Врятувати заблокованих гірників та зачистити новий обвал тунелю"),
@@ -956,6 +977,42 @@ def generate_npc(sim, state_id=None, role=None):
     # Кожен виклик у межах одного тіка має давати нового NPC.
     seed = (sim.w.get("meta") or {}).get("sim_seed", 1)
     rng = random.Random(f"{seed}-npc-{sim.tick_index()}-{sid}-{role_txt}-{len(npcs)}-{uuid.uuid4().hex[:8]}")
+
+    custom_npcs = [n for n in (sim.w.get("custom_npcs") or []) if isinstance(n, dict) and n.get("name")]
+    if custom_npcs:
+        pool = list(custom_npcs)
+        if st is not None:
+            st_uk_l = str(st.get("uk") or "").lower()
+            st_nm_l = str(st.get("name") or "").lower()
+            by_st = [
+                n for n in pool
+                if any(
+                    k and (k in str(n.get(fld) or "").lower() or str(n.get(fld) or "").lower() in k)
+                    for k in (st_uk_l, st_nm_l)
+                    for fld in ("state_uk", "location", "faction")
+                )
+            ]
+            if by_st:
+                pool = by_st
+        if role_txt:
+            r_low = role_txt.lower()
+            by_role = [
+                n for n in pool
+                if r_low in str(n.get("role") or "").lower() or r_low in str(n.get("hook") or "").lower()
+            ]
+            if by_role:
+                pool = by_role
+        if pool:
+            picked = rng.choice(pool)
+            return dict(
+                name=str(picked["name"])[:64],
+                role=role_txt or str(picked.get("role") or "постать")[:64],
+                faction=str(picked.get("faction") or (st or {}).get("uk") or "Світ")[:80],
+                traits=list(picked.get("traits") or ["З нотаток Obsidian"]),
+                hook=str(picked.get("hook") or "Діє у цьому регіоні")[:180],
+                location=str(picked.get("location") or (sim.sname(sid) if sid is not None else "Світ"))[:80],
+            )
+
     if isinstance(syllables, (list, tuple)) and len(syllables) >= 2 and syllables[0] and syllables[1]:
         name = str(rng.choice(syllables[0])) + str(rng.choice(syllables[1]))
     else:

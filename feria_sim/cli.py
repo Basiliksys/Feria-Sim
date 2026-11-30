@@ -120,28 +120,48 @@ def find_province(sim, q):
 def cmd_init(a):
     t = time.time()
     src = a.map or default_map()
-    if not src or not os.path.exists(src):
+    if a.map and (not src or not os.path.exists(src)):
         known = web.list_saved_maps(MAPS_DIR, include_legacy=True)
         hint = ", ".join(m["path"] for m in known) or "немає"
-        sys.exit(f"Файл карти не знайдено: {src or '(не вказано)'}\nДоступні карти: {hint}\n"
+        sys.exit(f"Файл карти не знайдено: {src}\nДоступні карти: {hint}\n"
                  "Вкажіть --map ШЛЯХ або змінну FERIA_MAP / FERIA_DEFAULT_MAP.")
-    print(f"Імпорт карти: {src}")
-    imp = IM.import_map(src)
-    over = {}
-    if os.path.exists(OVERRIDES):
-        with open(OVERRIDES, encoding="utf-8") as f:
-            over = json.load(f)
-    world = WG.build_world(imp, seed=a.seed, overrides=over, start_year=a.year, era=a.era)
-    # зберігаємо ключі як int-рядки; Sim працює з int
-    world = E._intkeys(json.loads(json.dumps(world)))
-    sim = E.Sim(world, seed=a.seed)
-    WG.calibrate(sim)
-    # старт: чисті історія та журнал
-    world["history"] = dict(states=[], world=[])
-    world["journal"] = []
-    world["mods"] = []
-    sim.log("start", f"Симуляцію розпочато: {E.date_str(world)}. Світ {world['meta']['world_name']}: "
-            f"{len(world['states'])} держав, {len(world['burgs'])} міст, {len(world['markets'])} ринків.")
+    if src and os.path.exists(src):
+        print(f"Імпорт карти: {src}")
+        imp = IM.import_map(src)
+        over = {}
+        if os.path.exists(OVERRIDES):
+            with open(OVERRIDES, encoding="utf-8") as f:
+                over = json.load(f)
+        world = WG.build_world(imp, seed=a.seed, overrides=over, start_year=a.year, era=a.era)
+        # зберігаємо ключі як int-рядки; Sim працює з int
+        world = E._intkeys(json.loads(json.dumps(world)))
+        sim = E.Sim(world, seed=a.seed)
+        WG.calibrate(sim)
+        # старт: чисті історія та журнал
+        world["history"] = dict(states=[], world=[])
+        world["journal"] = []
+        world["mods"] = []
+        sim.log("start", f"Симуляцію розпочато: {E.date_str(world)}. Світ {world['meta']['world_name']}: "
+                f"{len(world['states'])} держав, {len(world['burgs'])} міст, {len(world['markets'])} ринків.")
+        geo_builder = lambda w_obj: IM.extract_map_geometry(src, w_obj)
+    else:
+        from . import map_builder as MB
+        print("Карту .map/.json не вказано — генеруємо стартовий процедурний світ «Ферія»…")
+        sim, _ = MB.create_custom_world(
+            dict(
+                name="Ферія",
+                template="procedural",
+                states=6,
+                burgs=24,
+                continents=2,
+                seed=a.seed,
+                year=a.year,
+                era=a.era,
+                save_to_library=True,
+            ),
+            maps_dir=MAPS_DIR,
+        )
+        geo_builder = None
     # init створює світ із нуля; спочатку готуємо нові файли, і лише потім замінюємо старі.
     new = sim.w.pop("_new_journal", [])
     os.makedirs(SAVE_DIR, exist_ok=True)
@@ -158,8 +178,11 @@ def cmd_init(a):
         shutil.rmtree(undo_dir, ignore_errors=True)
     global _APP
     _APP = None
-    geo = IM.extract_map_geometry(src, world)
-    IM.save_map_geo(geo, GEO_FILE)
+    if geo_builder is not None:
+        IM.save_map_geo(geo_builder(sim.w), GEO_FILE)
+    else:
+        from . import map_builder as MB
+        MB.rebuild_custom_geometry(sim, GEO_FILE)
     print(f"Готово за {time.time() - t:.1f} с → {WORLD_FILE}")
 
 
@@ -531,7 +554,17 @@ def cmd_party(a):
 
 
 def cmd_sync_obsidian(a):
-    res = get_app().sync_obsidian(vault=a.vault)
+    app = get_app()
+    if getattr(a, "file", None):
+        if not os.path.isfile(a.file):
+            sys.exit(f"Файл нотатки не знайдено: {a.file}")
+        with open(a.file, encoding="utf-8") as f:
+            txt = f.read()
+        res = app.import_obsidian({"action": "apply", "files": [{"name": os.path.basename(a.file), "content": txt}]})
+    elif getattr(a, "scan_all", False):
+        res = app.import_obsidian({"action": "apply", "vault": a.vault or RP.DEFAULT_USER_VAULT})
+    else:
+        res = app.sync_obsidian(vault=a.vault)
     if res.get("error"):
         sys.exit(res["error"])
     print(res.get("message") or f"Оновлено держав: {res.get('count', 0)}")
@@ -598,11 +631,82 @@ def cmd_map_builder(a):
         else:
             print(f"Карту експортовано у {a.out} ({len(doc['pack']['states']) - 1} держав)")
         return
+    elif act == "from-image":
+        if not a.file or not os.path.exists(a.file):
+            sys.exit("Вкажіть існуючий файл зображення карти через --file")
+        import base64
+        with open(a.file, "rb") as f:
+            raw_b64 = base64.b64encode(f.read()).decode("ascii")
+        res_a = app.analyze_map_image(dict(
+            filename=os.path.basename(a.file),
+            content_b64=raw_b64,
+            name=a.name,
+            max_states=a.states,
+            year=a.year,
+            era=a.era,
+            seed=a.seed,
+        ))
+        if res_a.get("error"):
+            sys.exit(res_a["error"])
+        res = app.finalize_map_image(dict(draft=res_a["draft"]))
     else:
         sys.exit(f"Невідома дія map-builder: {act}")
     if res.get("error"):
         sys.exit(res["error"])
     print(res.get("message") or "Готово.")
+
+
+def cmd_setup(a):
+    from . import image_mapper as IM_MAP
+
+    print("=== Діагностика середовища Feria-Sim ===")
+    pkgs = [
+        ("PIL", "Pillow (зображення й прев’ю)"),
+        ("numpy", "NumPy (векторизація)"),
+        ("cv2", "OpenCV (сегментація карти зі скріна)"),
+        ("shapely", "Shapely (полігони й кордони)"),
+        ("lxml", "lxml (швидкий XML .map)"),
+        ("orjson", "orjson (швидкий JSON)"),
+        ("pydantic", "Pydantic (валідація)"),
+    ]
+    for mod, label in pkgs:
+        try:
+            __import__(mod)
+            print(f"  [OK] {label}")
+        except ImportError:
+            print(f"  [--] {label} (не встановлено — див. pip install -e \".[all]\")")
+
+    tess_dir = os.path.join(SAVE_DIR, "tessdata")
+    if not getattr(a, "no_ocr", False):
+        print("\n=== Налаштування Tesseract OCR (ukr+eng) ===")
+        res = IM_MAP.setup_ocr_environment(install_tesseract=True, download_ukr=True, local_dir=tess_dir)
+        st = res.get("status") or {}
+        if res.get("ok"):
+            print(f"  [OK] {res.get('message')}")
+        else:
+            print(f"  [!] {res.get('error')}")
+            if st.get("path"):
+                print(f"  Бінарник: {st['path']}, мови: {', '.join(st.get('langs') or []) or 'немає'}")
+    else:
+        st = IM_MAP.ocr_status(local_dir=tess_dir)
+        print(f"\n=== OCR (перевірка без змін) ===\n  Tesseract: {st.get('path') or 'не знайдено'}, мови: {', '.join(st.get('langs') or []) or 'немає'}")
+
+    print("\n=== Перевірка стартового світу ===")
+    mode = web.ensure_initial_world(WORLD_FILE, JOURNAL_FILE)
+    if mode == "existing":
+        print(f"  [OK] Робочий світ уже готовий: {WORLD_FILE}")
+    else:
+        print(f"  [OK] Створено стартовий світ ({mode}) → {WORLD_FILE}")
+
+    if getattr(a, "serve", False):
+        print()
+        web.run_server(
+            WORLD_FILE,
+            JOURNAL_FILE,
+            host=getattr(a, "host", "127.0.0.1"),
+            port=getattr(a, "port", 8765),
+            open_browser=not getattr(a, "no_browser", False),
+        )
 
 
 def main(argv=None):
@@ -673,13 +777,16 @@ def main(argv=None):
     s.add_argument("--kind", default=None); s.add_argument("--state", default=None)
     s.add_argument("--delta", type=int, default=None)
     s.set_defaults(f=cmd_party)
-    s = sp.add_parser("sync-obsidian", help="Імпортувати ручні правки з Obsidian назад у світ")
-    s.add_argument("--vault", default=None); s.set_defaults(f=cmd_sync_obsidian)
+    s = sp.add_parser("sync-obsidian", help="Імпортувати ручні правки або довільні нотатки з Obsidian у світ")
+    s.add_argument("--vault", default=None)
+    s.add_argument("--file", default=None, help="Імпортувати конкретний .md файл Obsidian")
+    s.add_argument("--scan-all", action="store_true", help="Сканувати всі .md нотатки сховища й підтягнути держави/міста/NPC/квести")
+    s.set_defaults(f=cmd_sync_obsidian)
     s = sp.add_parser("foundry", help="Експортувати JSON-пакети для Foundry VTT")
     s.add_argument("--out", default=None); s.add_argument("--city", default=None)
     s.set_defaults(f=cmd_foundry)
     s = sp.add_parser("map-builder", help="Конструктор власних карт і даних світу")
-    s.add_argument("mb_action", choices=("create", "add-state", "add-city", "add-province", "add-route", "add-marker", "import", "export"))
+    s.add_argument("mb_action", choices=("create", "add-state", "add-city", "add-province", "add-route", "add-marker", "import", "export", "from-image"))
     s.add_argument("--name", default=None)
     s.add_argument("--template", choices=("procedural", "blank"), default="procedural")
     s.add_argument("--states", type=int, default=6)
@@ -709,6 +816,13 @@ def main(argv=None):
     s.add_argument("--file", default=None)
     s.add_argument("--out", default=None)
     s.set_defaults(f=cmd_map_builder)
+    s = sp.add_parser("setup", help="Автоматичне налаштування середовища, OCR (ukr+eng) та стартового світу")
+    s.add_argument("--no-ocr", action="store_true", help="Лише перевірити OCR без завантаження")
+    s.add_argument("--serve", action="store_true", help="Одразу запустити веб-панель після сетапу")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-browser", action="store_true")
+    s.set_defaults(f=cmd_setup)
     a = p.parse_args(argv)
     a.f(a)
 

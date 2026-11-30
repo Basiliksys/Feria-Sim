@@ -217,6 +217,23 @@ def rebuild_custom_geometry(sim, geo_path=None):
 
     states_paths = {}
     borders = []
+    state_polys_map = cgeo.get("state_polys") if isinstance(cgeo.get("state_polys"), dict) else {}
+    for sid_k, polys_list in state_polys_map.items():
+        if str(sid_k).isdigit() and int(sid_k) not in sim.states:
+            continue
+        items = polys_list if (isinstance(polys_list, list) and polys_list and isinstance(polys_list[0], list)
+                               and polys_list[0] and isinstance(polys_list[0][0], list)) else [polys_list]
+        parts = []
+        for item in items:
+            norm = _normalize_poly_item(item, True)
+            if norm:
+                svg_p = _pts_to_svg(norm, True)
+                if svg_p:
+                    parts.append(svg_p)
+        if parts:
+            joined = " ".join(parts)
+            states_paths[str(sid_k)] = joined
+            borders.append(joined)
 
     by_state = collections.defaultdict(list)
     all_pts = []
@@ -225,8 +242,8 @@ def rebuild_custom_geometry(sim, geo_path=None):
         by_state[b.get("state")].append(pt)
         all_pts.append((pt[0], pt[1], b.get("state")))
 
-    used_shapely = False
-    if AC.HAS_SHAPELY and 1 <= len(all_pts) <= 250:
+    used_shapely = bool(states_paths) and all(str(sid) in states_paths for sid in by_state)
+    if not used_shapely and AC.HAS_SHAPELY and 1 <= len(all_pts) <= 250:
         try:
             from shapely.geometry import MultiPoint, Point, Polygon, box
             from shapely.ops import unary_union, voronoi_diagram
@@ -269,7 +286,7 @@ def rebuild_custom_geometry(sim, geo_path=None):
                             pts_list.pop(idx)
                             break
                 for sid, geoms in state_cells.items():
-                    if not geoms:
+                    if str(sid) in states_paths or not geoms:
                         continue
                     merged = unary_union(geoms)
                     svg_p = _geom_to_svg_path(merged)
@@ -279,16 +296,19 @@ def rebuild_custom_geometry(sim, geo_path=None):
                 used_shapely = bool(states_paths)
             elif len(by_state) == 1:
                 only_sid = next(iter(by_state))
-                svg_p = _geom_to_svg_path(land_union)
-                if svg_p:
-                    states_paths[str(only_sid)] = svg_p
-                    borders.append(svg_p)
-                    used_shapely = True
+                if str(only_sid) not in states_paths:
+                    svg_p = _geom_to_svg_path(land_union)
+                    if svg_p:
+                        states_paths[str(only_sid)] = svg_p
+                        borders.append(svg_p)
+                used_shapely = True
         except Exception:
-            used_shapely = False
+            used_shapely = bool(states_paths) and all(str(sid) in states_paths for sid in by_state)
 
     if not used_shapely:
         for sid, pts in by_state.items():
+            if str(sid) in states_paths:
+                continue
             p = IM._hull_path_from_burgs(pts, pad=26.0)
             if p:
                 states_paths[str(sid)] = p

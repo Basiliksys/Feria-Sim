@@ -127,13 +127,13 @@ SVG витягується через `lxml.etree` (з виправленим st
 - **GET**:
   - `/` (`ui.html`), `/api/overview`, `/api/map_geo`, `/api/goods`, `/api/guilds`, `/api/journal?kind=&q=&limit=`
   - `/api/state?id=`, `/api/province?id=`, `/api/market?id=`, `/api/diplomacy`, `/api/chronicle?kind=&limit=`, `/api/foundry_export`, `/api/export_map?save=&name=`
-  - `/api/config`, `/api/event_choices`, `/api/slots`, `/api/job?id=`, `/api/gm_edits`
+  - `/api/config`, `/api/event_choices`, `/api/slots`, `/api/job?id=`, `/api/gm_edits`, `/api/map_bg`
   - `/api/retail?burg=` (та `/api/shop?burg=`), `/api/route?from=&to=&mode=`, `/api/quests?state=`, `/api/quest_board?state=`, `/api/npc`, `/api/party`
 - **POST**:
   - Симуляція та інфраструктура: `/api/step`, `/api/step_async`, `/api/undo`, `/api/build_road`, `/api/build_structure`
   - Політика, дипломатія й події: `/api/fire`, `/api/declare`, `/api/peace`, `/api/set_state`, `/api/event_choice`, `/api/set_config`, `/api/pact`, `/api/resolve_faction`
   - D&D-шар та партія: `/api/quest_accept`, `/api/quest_complete`, `/api/shop_buy`, `/api/npc`, `/api/party_move`, `/api/party_update`, `/api/party_asset`, `/api/party_scene`
-  - Редактор / конструктор карт / збереження / інтеграції: `/api/override`, `/api/gm_edit`, `/api/fork`, `/api/save_slot`, `/api/load_slot`, `/api/delete_slot`, `/api/report`, `/api/sync_obsidian`, `/api/upload_map`, `/api/switch_map`, `/api/create_map`, `/api/world_entity`, `/api/import_data`
+  - Редактор / конструктор карт / збереження / інтеграції: `/api/override`, `/api/gm_edit`, `/api/fork`, `/api/save_slot`, `/api/load_slot`, `/api/delete_slot`, `/api/report`, `/api/sync_obsidian`, `/api/import_obsidian`, `/api/upload_map`, `/api/switch_map`, `/api/create_map`, `/api/analyze_map_image`, `/api/finalize_map_image`, `/api/setup_ocr`, `/api/world_entity`, `/api/import_data`
 
 ### Фронтенд (`ui.html`)
 
@@ -156,7 +156,7 @@ SVG витягується через `lxml.etree` (з виправленим st
 - Інспекція: `status`, `state <name>`, `city <name>`, `province <name>`, `price <good>`, `events`, `wars`, `report`, `sync-obsidian [--vault PATH]`, `foundry [--out DIR] [--city NAME]`
 - Керування та дипломатія: `fire <key>`, `declare <a> <b>`, `peace <a> <b>`, `set <state> <field> <value>`, `choice <uid> <choice_id>`, `config get|set [key] [val]`, `build [<city> <structure> | --road IDX [--target-kind]]`, `pact <alliance|trade_pact|embargo> <a> <b> [--cancel]`
 - D&D: `retail <city>`, `shop <city> <item> [--qty N]`, `route <src> <dst> [--mode foot|wagon|horse|ship]`, `quests [accept|complete] [id]`, `npc [--state] [--role]`, `party [status|move|asset|rep|scene] [--city] [--mode] [--kind] [--state] [--delta]`
-- Веб та конструктор: `serve [--host] [--port] [--vault] [--no-browser]`, `map-builder <create|add-state|add-city|add-province|add-route|add-marker|import|export>`
+- Веб та конструктор: `serve [--host] [--port] [--vault] [--no-browser]`, `map-builder <create|from-image|add-state|add-city|add-province|add-route|add-marker|import|export>`, `setup`
 
 ### Obsidian (`DnD1\D&D1\Симуляція`) і Foundry VTT
 
@@ -168,7 +168,7 @@ SVG витягується через `lxml.etree` (з виправленим st
 
 ## 7. Набір тестів (`tests/test_feria_sim.py`)
 
-Усі **43** тестів запускаються командою `python -m unittest discover -s tests -v` або `pytest -v`:
+Усі **44** тестів запускаються командою `python -m unittest discover -s tests -v` або `pytest -v`:
 - Імпорт/формати й SVG (`test_import_formats`), калібрування (`test_calibration_and_simulation_invariants`)
 - D&D: роздріб/маршрути (`test_dnd_tools_retail_and_routes`), вибори подій/квести/крамниця (`test_event_choices_quest_lifecycle_and_shop_stock`)
 - Конфіг/пак (`test_config_contract_and_content_pack`), CLI+Undo (`test_cli_new_commands_and_undo`), звіти Obsidian (`test_report_outputs_are_dynamic_and_keep_unknown_notes`)

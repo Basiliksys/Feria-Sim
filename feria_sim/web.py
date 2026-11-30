@@ -28,6 +28,7 @@ from . import report as RP
 from . import routes as RT
 from . import dnd_tools as DT
 from . import gm as GM
+from . import image_mapper as IM_MAP
 from . import map_builder as MB
 
 UI_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
@@ -505,6 +506,9 @@ class AppState:
                 is_feria=w["meta"].get("is_feria", True),
                 has_native_economy=w["meta"].get("has_native_economy", True),
                 source_file=source_file,
+                bg_image=w["meta"].get("bg_image", ""),
+                tesseract_available=bool(IM_MAP.find_tesseract()),
+                ocr_status=IM_MAP.ocr_status(os.path.join(self.save_dir, "tessdata")),
                 map_version=f"{source_file}|{map_mtime}|{w.get('meta', {}).get('map_rev', 1)}",
                 marker_types=MB.MARKER_TYPES,
                 custom_geo_counts={
@@ -543,6 +547,9 @@ class AppState:
                 factions=list(w.get("factions") or []),
                 migration_flows=list(w.get("migration_flows") or []),
                 chronicle_count=len(w.get("chronicle") or []),
+                default_obsidian_vault=(RP.DEFAULT_USER_VAULT if os.path.isdir(RP.DEFAULT_USER_VAULT) else RP.DEFAULT_VAULT),
+                custom_npcs_count=len(w.get("custom_npcs") or []),
+                custom_quests_count=len(w.get("custom_quests") or []),
                 wars=wars_out, active_events=events_active, epidemics=epidemics,
                 markers=markers, crusade=crusade_out, event_defs=event_defs,
                 journal=w["journal"][-60:][::-1],
@@ -1721,6 +1728,161 @@ class AppState:
                 saved_maps=self._list_saved_maps() if out_path else None,
             )
 
+    def map_bg_bytes(self, filename):
+        with self.lock:
+            name = os.path.basename(str(filename or ""))
+            if not name or not SAFE_MAP_NAME.fullmatch(name):
+                raise ValueError("Недозволена назва файлу підложки")
+            ext = os.path.splitext(name)[1].lower()
+            ctypes = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+            ctype = ctypes.get(ext)
+            if not ctype:
+                raise ValueError("Підтримуються лише .png, .jpg, .jpeg та .webp")
+            root = os.path.realpath(self.maps_dir)
+            cand = os.path.join(root, name)
+            target = os.path.realpath(cand)
+            if os.path.commonpath([root, target]) != root or os.path.islink(cand) or not os.path.isfile(target):
+                raise ValueError("Файл підложки не знайдено")
+            with open(target, "rb") as f:
+                return f.read(), ctype
+
+    def analyze_map_image(self, body):
+        with self.lock:
+            try:
+                b64 = str(body.get("content_b64") or "")
+                if "," in b64 and b64.lstrip().startswith("data:"):
+                    b64 = b64.split(",", 1)[1]
+                if len(b64) > int(MAX_UPLOAD_BYTES * 4 / 3) + 8:
+                    return dict(error="Зображення карти занадто велике")
+                raw = base64.b64decode(b64, validate=True)
+                if not raw or len(raw) > MAX_UPLOAD_BYTES:
+                    return dict(error="Порожній або занадто великий файл зображення")
+                fname = os.path.basename(str(body.get("filename") or "map.png"))
+                ext = os.path.splitext(fname)[1].lower()
+                if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+                    ext = ".png"
+                os.makedirs(self.maps_dir, exist_ok=True)
+                bg_name = f"imgbg_{uuid.uuid4().hex[:10]}{ext}"
+                bg_path = os.path.join(self.maps_dir, bg_name)
+                with open(bg_path, "wb") as f:
+                    f.write(raw)
+                try:
+                    draft = IM_MAP.analyze_map_image(raw, filename=fname, params=body, bg_filename=bg_name)
+                except BaseException:
+                    try:
+                        os.remove(bg_path)
+                    except OSError:
+                        pass
+                    raise
+                return dict(ok=True, draft=draft)
+            except Exception as ex:
+                return dict(error=str(ex) or f"Помилка аналізу зображення: {type(ex).__name__}")
+
+    def finalize_map_image(self, body):
+        with self.lock:
+            try:
+                draft = body.get("draft") if isinstance(body, dict) else None
+                if not isinstance(draft, dict):
+                    return dict(error="Очікується об'єкт чернетки draft")
+                self._push_undo("створення світу зі скріна")
+                sim, saved_path = IM_MAP.finalize_image_world(draft, maps_dir=self.maps_dir)
+                if os.path.exists(self.journal_file):
+                    os.remove(self.journal_file)
+                self.sim = sim
+                self.sim.journal_path = self.journal_file
+                self.sim.w.setdefault("meta", {})["journal_file"] = self.journal_file
+                self.sim.log(
+                    "start",
+                    f"Створено світ «{self.sim.w['meta']['world_name']}» зі скріна карти "
+                    f"({len(self.sim.states)} держав, {len(self.sim.burgs)} міст).",
+                )
+                MB.rebuild_custom_geometry(self.sim, self.geo_file)
+                self.save()
+                return dict(
+                    ok=True,
+                    message=f"Створено світ «{self.sim.w['meta']['world_name']}» ({len(self.sim.states)} держав, {len(self.sim.burgs)} міст).",
+                    saved_path=saved_path,
+                    overview=self.overview(),
+                )
+            except Exception as ex:
+                return dict(error=str(ex) or f"Помилка фіналізації карти: {type(ex).__name__}")
+
+    def setup_ocr(self, body=None):
+        b = body if isinstance(body, dict) else {}
+        return IM_MAP.setup_ocr_environment(
+            install_tesseract=bool(b.get("install_tesseract", True)),
+            download_ukr=bool(b.get("download_ukr", True)),
+            local_dir=os.path.join(self.save_dir, "tessdata"),
+        )
+
+    def import_obsidian(self, body):
+        with self.lock:
+            b = body if isinstance(body, dict) else {}
+            action = str(b.get("action") or "apply").strip().lower()
+            try:
+                if action == "parse":
+                    docs = []
+                    txt = str(b.get("text") or "")
+                    if txt.strip():
+                        docs.append(RP.parse_obsidian_markdown(txt, filename="pasted.md", sim=self.sim))
+                    for fitem in (b.get("files") or []):
+                        if isinstance(fitem, dict) and str(fitem.get("content") or "").strip():
+                            docs.append(RP.parse_obsidian_markdown(
+                                str(fitem["content"]),
+                                filename=str(fitem.get("name") or "note.md"),
+                                sim=self.sim,
+                            ))
+                    if not docs:
+                        return dict(error="Вставте Markdown-текст або оберіть .md файл(и) з Obsidian")
+                    parsed = RP._merge_parsed_obsidian(docs)
+                    return dict(ok=True, parsed=parsed)
+
+                if action == "scan_vault":
+                    parsed = RP.scan_obsidian_vault(vault_path=b.get("vault"), sim=self.sim)
+                    return dict(ok=True, parsed=parsed, vault=parsed.get("vault", ""))
+
+                if action == "apply":
+                    parsed = b.get("parsed") if isinstance(b.get("parsed"), dict) else None
+                    if parsed is None:
+                        docs = []
+                        txt = str(b.get("text") or "")
+                        if txt.strip():
+                            docs.append(RP.parse_obsidian_markdown(txt, filename="pasted.md", sim=self.sim))
+                        for fitem in (b.get("files") or []):
+                            if isinstance(fitem, dict) and str(fitem.get("content") or "").strip():
+                                docs.append(RP.parse_obsidian_markdown(
+                                    str(fitem["content"]),
+                                    filename=str(fitem.get("name") or "note.md"),
+                                    sim=self.sim,
+                                ))
+                        if docs:
+                            parsed = RP._merge_parsed_obsidian(docs)
+                        elif b.get("vault"):
+                            parsed = RP.scan_obsidian_vault(vault_path=b.get("vault"), sim=self.sim)
+                    if not isinstance(parsed, dict):
+                        return dict(error="Немає даних Obsidian для імпорту")
+                    self._push_undo("імпорт даних з Obsidian")
+                    res = RP.apply_obsidian_import(
+                        self.sim,
+                        parsed,
+                        geo_path=self.geo_file,
+                        overrides_path=self.overrides_file,
+                        include=b.get("include"),
+                    )
+                    if res.get("error"):
+                        return res
+                    self.save()
+                    return dict(
+                        ok=True,
+                        message=res.get("message") or "Дані з Obsidian імпортовано.",
+                        counts=res.get("counts") or {},
+                        overview=self.overview(),
+                    )
+
+                return dict(error=f"Невідома дія import_obsidian: {action}")
+            except Exception as ex:
+                return dict(error=str(ex) or f"Помилка імпорту Obsidian: {type(ex).__name__}")
+
 
 def make_handler(app: AppState, expected_hosts=None):
     class Handler(BaseHTTPRequestHandler):
@@ -1870,6 +2032,9 @@ def make_handler(app: AppState, expected_hosts=None):
                     save_flag = str(qs.get("save", ["0"])[0]).lower() in ("1", "true", "yes")
                     mname = qs.get("name", [None])[0]
                     self._json(app.export_map_data(save_name=mname, save_to_library=save_flag))
+                elif u.path == "/api/map_bg":
+                    raw, ctype = app.map_bg_bytes(qs.get("file", [""])[0])
+                    self._send_bytes(raw, ctype, code=200)
                 else:
                     self._json({"error": "Not found"}, 404)
             except ValueError as ex:
@@ -1891,6 +2056,7 @@ def make_handler(app: AppState, expected_hosts=None):
                     "/api/resolve_faction", "/api/party_move", "/api/party_update", "/api/party_asset",
                     "/api/party_scene", "/api/sync_obsidian", "/api/upload_map", "/api/switch_map",
                     "/api/create_map", "/api/world_entity", "/api/import_data", "/api/gm_edit",
+                    "/api/analyze_map_image", "/api/finalize_map_image", "/api/setup_ocr", "/api/import_obsidian",
                 }
                 if path not in post_paths:
                     self._json({"error": "Not found"}, 404)
@@ -1976,6 +2142,14 @@ def make_handler(app: AppState, expected_hosts=None):
                     self._json(app.world_entity(body.get("kind"), body.get("action"), body.get("data", {})))
                 elif path == "/api/import_data":
                     self._json(app.import_custom_data(body))
+                elif path == "/api/analyze_map_image":
+                    self._json(app.analyze_map_image(body))
+                elif path == "/api/finalize_map_image":
+                    self._json(app.finalize_map_image(body))
+                elif path == "/api/setup_ocr":
+                    self._json(app.setup_ocr(body))
+                elif path == "/api/import_obsidian":
+                    self._json(app.import_obsidian(body))
                 else:
                     self._json({"error": "Not found"}, 404)
             except ValueError as ex:
@@ -1987,7 +2161,71 @@ def make_handler(app: AppState, expected_hosts=None):
     return Handler
 
 
+def ensure_initial_world(world_file, journal_file):
+    """Створює стартовий світ автоматично при першому запуску, якщо world.json ще не існує."""
+    if os.path.exists(world_file):
+        return "existing"
+    save_dir = os.path.dirname(os.path.abspath(world_file))
+    maps_dir = os.path.join(save_dir, "maps")
+    geo_file = os.path.join(save_dir, "map_geo.json")
+    os.makedirs(save_dir, exist_ok=True)
+    os.makedirs(maps_dir, exist_ok=True)
+
+    src = resolve_default_map(maps_dir)
+    if src and os.path.exists(src):
+        imp = IM.import_map(src)
+        world = WG.build_world(imp, seed=1, start_year=LD.START_YEAR, era=LD.ERA_SHORT)
+        world = E._intkeys(json.loads(json.dumps(world)))
+        sim = E.Sim(world, seed=1)
+        WG.calibrate(sim)
+        world["history"] = dict(states=[], world=[])
+        world["journal"] = []
+        world["mods"] = []
+        sim.log(
+            "start",
+            f"Симуляцію розпочато: {E.date_str(world)}. Світ {world['meta']['world_name']}: "
+            f"{len(world['states'])} держав, {len(world['burgs'])} міст.",
+        )
+        mode = "from_map"
+        geo_data = IM.extract_map_geometry(src, sim.w)
+    else:
+        sim, _ = MB.create_custom_world(
+            dict(
+                name="Ферія",
+                template="procedural",
+                states=6,
+                burgs=24,
+                continents=2,
+                seed=42,
+                year=LD.START_YEAR,
+                era=LD.ERA_SHORT,
+                save_to_library=True,
+            ),
+            maps_dir=maps_dir,
+        )
+        mode = "procedural"
+        geo_data = None
+
+    new = sim.w.pop("_new_journal", [])
+    j_tmp = f"{journal_file}.boot-{os.getpid()}.tmp"
+    with open(j_tmp, "w", encoding="utf-8") as f:
+        for rec in new:
+            f.write(json.dumps(rec, ensure_ascii=False, allow_nan=False) + "\n")
+    w_tmp = f"{world_file}.boot-{os.getpid()}.tmp"
+    E.save_world(sim.w, w_tmp)
+    os.replace(j_tmp, journal_file)
+    os.replace(w_tmp, world_file)
+    if geo_data is not None:
+        IM.save_map_geo(geo_data, geo_file)
+    else:
+        MB.rebuild_custom_geometry(sim, geo_file)
+    return mode
+
+
 def run_server(world_file, journal_file, host="127.0.0.1", port=8765, vault=None, open_browser=True):
+    mode = ensure_initial_world(world_file, journal_file)
+    if mode != "existing":
+        print(f"Автоматично ініціалізовано стартовий світ ({mode}) → {world_file}")
     app = AppState(world_file, journal_file, vault=vault)
     bind_host = _host_key(host)
     ipv6 = ":" in bind_host
