@@ -182,6 +182,9 @@ def ensure_geography(w):
                     or not math.isfinite(_num(mg.get("lat"), float("nan"))):
                 ok = False
                 break
+    if ok and isinstance(w.get("provinces"), dict) and w["provinces"] and not g["regions"]:
+        # Старий сейв міг зберегти географію до появи провінцій.
+        ok = False
     if ok:
         for rid, r in g["regions"].items():
             if not isinstance(rid, int) or not isinstance(r, dict):

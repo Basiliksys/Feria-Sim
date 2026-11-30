@@ -27,6 +27,7 @@ from . import events as EV
 from . import report as RP
 from . import routes as RT
 from . import dnd_tools as DT
+from . import gm as GM
 from . import map_builder as MB
 
 UI_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
@@ -481,6 +482,7 @@ class AppState:
             for r in geo_regions.values():
                 if isinstance(r, dict):
                     specialty_ids.update(g for g in (r.get("specialties") or []) if g in sim.goods)
+            goods_brief = {gid: LD.good_uk(gid, sim.goods) for gid in sorted(sim.goods)}
             geo_payload = dict(
                 biomes=geo.get("biomes") or {}, features=geo.get("features") or {},
                 regions=geo_regions, market_geo=market_geo,
@@ -524,6 +526,8 @@ class AppState:
                 history_states=w["history"]["states"][-240:],
                 states=states_out, provinces=provinces_out, markets=markets_out, burgs=burgs_out, edges=edges_out,
                 geography=geo_payload,
+                goods_brief=goods_brief,
+                gm_edits=GM.ensure_edits(w, sim),
                 config_flags=dict(
                     geography_enabled=bool(w.get("config", {}).get("geography_enabled", True)),
                     special_goods_enabled=bool(w.get("config", {}).get("special_goods_enabled", True)),
@@ -1011,6 +1015,28 @@ class AppState:
             self.sim.log("gm", f"Майстер гри оновив дані ({kind} #{tid}): {log_name}.")
             self.save()
             return dict(ok=True, message=f"Збережено правки для «{log_name}» у overrides.json", overview=self.overview())
+
+    def gm_edits(self):
+        with self.lock:
+            return dict(ok=True, gm_edits=GM.ensure_edits(self.sim.w, self.sim))
+
+    def gm_edit(self, kind, action, payload):
+        with self.lock:
+            try:
+                plan = GM.validate_edit(self.sim, kind, action, payload)
+            except ValueError as ex:
+                return dict(error=str(ex) or "Невірна правка")
+            self._push_undo(f"GM-правка: {plan['kind']} {plan['action']}")
+            try:
+                message = GM.commit_edit(self.sim, plan)
+            except ValueError as ex:
+                return dict(error=str(ex) or "Невірна правка")
+            self.sim.log("gm", f"Майстер гри: {message}.")
+            self.save()
+            ov = self.overview()
+            ov["ok"] = True
+            ov["message"] = message
+            return ov
 
     def map_geo(self):
         with self.lock:
@@ -1811,6 +1837,8 @@ def make_handler(app: AppState, expected_hosts=None):
                                                  self._qi(qs, "limit", 150)))
                 elif u.path == "/api/map_geo":
                     self._json(app.map_geo())
+                elif u.path == "/api/gm_edits":
+                    self._json(app.gm_edits())
                 elif u.path == "/api/config":
                     self._json(app.config_data())
                 elif u.path == "/api/event_choices":
@@ -1862,7 +1890,7 @@ def make_handler(app: AppState, expected_hosts=None):
                     "/api/report", "/api/build_road", "/api/build_structure", "/api/pact",
                     "/api/resolve_faction", "/api/party_move", "/api/party_update", "/api/party_asset",
                     "/api/party_scene", "/api/sync_obsidian", "/api/upload_map", "/api/switch_map",
-                    "/api/create_map", "/api/world_entity", "/api/import_data",
+                    "/api/create_map", "/api/world_entity", "/api/import_data", "/api/gm_edit",
                 }
                 if path not in post_paths:
                     self._json({"error": "Not found"}, 404)
@@ -1910,6 +1938,11 @@ def make_handler(app: AppState, expected_hosts=None):
                     self._json(app.set_state_field(body.get("id"), body.get("field"), body.get("value")))
                 elif path == "/api/override":
                     self._json(app.apply_override(body.get("kind"), body.get("id"), body.get("fields", {})))
+                elif path == "/api/gm_edit":
+                    payload = dict(body.get("payload") if isinstance(body.get("payload"), dict) else {})
+                    payload.update({k: v for k, v in body.items()
+                                    if k not in ("kind", "action", "payload")})
+                    self._json(app.gm_edit(body.get("kind"), body.get("action"), payload))
                 elif path == "/api/set_config":
                     self._json(app.set_config(values=body.get("values"), key=body.get("key"), value=body.get("value")))
                 elif path == "/api/event_choice":

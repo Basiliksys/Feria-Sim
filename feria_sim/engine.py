@@ -12,7 +12,7 @@ import os
 import random
 
 from . import _accel as AC
-from . import lore_data as LD
+from . import gm as GM, lore_data as LD
 
 PMIN, PMAX = 0.30, 6.0          # межі ціни відносно базової
 COVER_MONTHS = 1.5               # цільовий запас у місяцях попиту
@@ -221,14 +221,16 @@ class Sim:
         w.setdefault("migration_flows", [])
         w.setdefault("chronicle", [])
         from . import geography as GT, routes as RT
+        # Спочатку міграція провінцій, бо географія й GM-нотатки посилаються на них.
+        self._ensure_provinces()
         self.geography = GT.ensure_geography(w)
         upgraded = RT.upgrade_legacy_edges(self)
+        GM.apply_edits(self)
         self.routes_by_id = RT.ensure_highways(self, rebuild=upgraded)
         cars = w.get("caravans")
         raw_cars = cars if isinstance(cars, list) else []
         self.caravans = [c for c in (_normalize_caravan(x, self.goods, self.markets) for x in raw_cars) if c is not None]
         w["caravans"] = self.caravans
-        self._ensure_provinces()
         valid_blds = set(getattr(LD, "BUILDINGS_CATALOG", {}))
         for b in self.burgs.values():
             raw_blds = b.get("buildings")
@@ -351,6 +353,7 @@ class Sim:
         self._season_month = None
         self._season_cache = {}
         self.refresh_ownership()
+        GM.apply_edits(self)
         self._mods_dirty = True
         from . import politics as PO
         PO.war_pairs(self)
@@ -845,7 +848,8 @@ class Sim:
                 seaf = 0.45 if e["sea"] else 1.0
                 cost_k = 0.62 if ekind == "highway" else (0.78 if ekind == "road" else (1.40 if ekind == "prospective" else 1.0))
                 dist = max(0.0, _finite(e.get("dist"), 0.0))
-                dist_rate = rate * (dist / 100.0) * seaf * cost_k
+                gm_cond = GM.effective_edge(self, ei)[0]
+                dist_rate = rate * (dist / 100.0) * seaf * cost_k / gm_cond
                 food_loss = clamp(0.01 + 0.02 * (dist / 300.0), 0.0, 0.25)
                 flow_mult = clamp(tmult, 0.0, 3.0)
                 sqrt_bulk = self._good_sqrt_bulk
@@ -943,7 +947,8 @@ class Sim:
             loss += 0.015
         if e.get("kind") == "highway":
             loss *= 0.75
-        return clamp(loss * self._caravan_hazard(ei, sea), 0.0, 0.8)
+        condition = GM.effective_edge(self, ei)[0]
+        return clamp(loss * self._caravan_hazard(ei, sea) / condition, 0.0, 0.8)
 
     def _drop_caravan(self, caravan):
         self.caravans = [c for c in self.caravans if c is not caravan]
@@ -1079,6 +1084,8 @@ class Sim:
             if any(_as_int(c.get("route_id"), 0) == rid for c in self.caravans):
                 continue
             dist = max(0.0, _finite(route.get("dist"), 0.0))
+            route_condition = min([GM.effective_edge(self, _as_int(ei, -1))[0]
+                                   for ei in legs if 0 <= _as_int(ei, -1) < len(self.edges)] or [1.0])
             seaf = 0.6 if route.get("sea") else 1.0
             for a_mid, b_mid in ((mids[0], mids[-1]), (mids[-1], mids[0])):
                 if a_mid not in self.markets or b_mid not in self.markets:
@@ -1101,7 +1108,7 @@ class Sim:
                     for tg in gd.get("tags", ()):
                         bulk *= LD.BULKY_TAGS.get(tg, 1.0)
                     bulk = clamp(bulk, 0.1, 3.0)
-                    cost = math.sqrt(max(_finite(gd.get("value"), 0.5), 0.5)) * rate * (dist / 100.0) * bulk * seaf
+                    cost = math.sqrt(max(_finite(gd.get("value"), 0.5), 0.5)) * rate * (dist / 100.0) * bulk * seaf / route_condition
                     margin = pd * (1.0 - tariff) - ps - cost
                     if margin <= 0.1:
                         continue
@@ -1289,9 +1296,12 @@ class Sim:
                     for g in cheapest:
                         cv = max(self.goods[g]["cover"].get("military", 1.0), 1e-6)
                         want[g] = want.get(g, 0.0) + share / cv
-        # переносимо want_now → want (EMA)
+        # переносимо want_now → want (EMA); GM-попит додається один раз і не накопичується.
         for m in self.markets.values():
             wn = m.pop("want_now", {})
+            for g, bias in (m.get("gm_want") or {}).items():
+                if g in self.goods:
+                    wn[g] = wn.get(g, 0.0) + bias
             wk = m.setdefault("want", {})
             for g in set(wn) | set(wk):
                 wk[g] = 0.6 * wk.get(g, 0.0) + 0.4 * wn.get(g, 0.0) if g in wn else 0.9 * wk[g]

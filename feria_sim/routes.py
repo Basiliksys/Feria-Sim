@@ -735,7 +735,11 @@ def market_graph(sim):
         if a not in adj or b not in adj:
             continue
         dist = max(0.0, _num(e.get("dist"), 0.0))
-        cap = max(0.1, _num(e.get("cap"), 1.0))
+        cap_mult = 1.0
+        gm_edge = getattr(sim, "gm_edge", None) or {}
+        if isinstance(gm_edge.get(ei), dict):
+            cap_mult = _clamp(_num(gm_edge[ei].get("cap_mult"), 1.0), 0.2, 3.0)
+        cap = max(0.1, _num(e.get("cap"), 1.0) * cap_mult)
         sea = bool(e.get("sea"))
         kind = e.get("kind") or ("sea" if sea else "trail")
         kw = _KIND_GRAPH_W.get(kind, 1.25 if sea else 1.0)
