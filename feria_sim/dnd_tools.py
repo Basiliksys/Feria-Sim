@@ -91,6 +91,20 @@ RETAIL_CATALOG = [
     dict(id="forge_repair", name="Ремонт зброї чи обладунку в кузні", cat="Послуги та магія", base_mm=15000, weights={_gid("tools"): 0.6, _gid("coal"): 0.4}, rust=True, units=1),
 ]
 
+BLACK_MARKET_CATALOG = [
+    dict(id="smuggled_alchemist_fire", name="Контрабандний алхімічний вогонь", cat="Чорний ринок", base_mm=450000, weights={_gid("oil"): 0.4, _gid("saltpeter"): 0.4, _gid("glass"): 0.2}, rust=False, units=1),
+    dict(id="shadow_elixir", name="Заборонений еліксир тіней", cat="Чорний ринок", base_mm=850000, weights={_gid("spices"): 0.4, _gid("liquor"): 0.4, _gid("incense"): 0.2}, rust=False, units=1),
+    dict(id="forged_pass", name="Підроблена подорожня грамота", cat="Чорний ринок", base_mm=200000, weights={_gid("paper"): 0.5, _gid("ink"): 0.5}, rust=False, units=1),
+]
+
+PARTY_ASSET_CATALOG = {
+    "caravan": dict(id="caravan", name="Торговий караван партії", cost_zm=400.0, income_zm=25.0, port_only=False, mode_bonus="wagon", note="Приносить стабільний прибуток від перевезень і дає вози для подорожей."),
+    "ship": dict(id="ship", name="Власна шхуна / Бригантина", cost_zm=950.0, income_zm=55.0, port_only=True, mode_bonus="ship", note="Лише в портових містах: відкриває морську торгівлю та безкоштовне плавання."),
+    "tavern": dict(id="tavern", name="Власна таверна / Заїзд", cost_zm=600.0, income_zm=35.0, port_only=False, mode_bonus=None, note="Щомісячний дохід та +2 до репутації партії в державі щороку."),
+    "manor": dict(id="manor", name="Укріплений маєток / База загону", cost_zm=1200.0, income_zm=60.0, port_only=False, mode_bonus=None, note="Слугує штабом загону; поповнює припаси при візитах."),
+    "workshop": dict(id="workshop", name="Алхімічна / Реміснича майстерня", cost_zm=750.0, income_zm=45.0, port_only=False, mode_bonus=None, note="-15% на спорядження, зілля та магічні послуги в місті."),
+}
+
 MODES = {
     "foot": dict(name="Пішки", land_km=36.0, sea_km=95.0, day_mm=1500),
     "wagon": dict(name="Обоз / віз", land_km=28.0, sea_km=90.0, day_mm=4500),
@@ -172,10 +186,22 @@ def city_retail_prices(sim, burg_id):
     in_war = bool(PO.in_war(sim, sid))
     is_cap = bool(b.get("capital"))
     tax_rate = st.get("sales_tax", 0.04) * max(st.get("tax_mult", 1.0), 0.5)
+    blds = set(b.get("buildings") or ())
+    has_bm = "black_market" in blds
+    has_tower = "mage_tower" in blds
+    party = sim.w.get("party") if isinstance(sim.w.get("party"), dict) else {}
+    rep_score = int((party.get("reputation") or {}).get("states", {}).get(str(sid), 0)) if party else 0
+    rep_score = max(-100, min(100, rep_score))
+    rep_mult = (1.0 - rep_score * 0.002) if rep_score >= 0 else (1.0 - rep_score * 0.003)
+    has_workshop = any(isinstance(a, dict) and a.get("kind") == "workshop" and a.get("burg_id") == bid
+                       for a in (party.get("assets") or ()))
+
+    catalog = list(RETAIL_CATALOG) + (list(BLACK_MARKET_CATALOG) if has_bm else [])
+    cats = list(RETAIL_CATEGORIES) + (["Чорний ринок"] if has_bm else [])
 
     reserved = m.get("shop_reserved") or {}
     items = []
-    for item in RETAIL_CATALOG:
+    for item in catalog:
         raw_ratio = 0.0
         w_tot = 0.0
         for g, wt in item["weights"].items():
@@ -187,13 +213,17 @@ def city_retail_prices(sim, burg_id):
             raw_ratio += wt * (cur / base)
             w_tot += wt
         raw_ratio = (raw_ratio / w_tot) if w_tot > 0 else 1.0
-        mult = (max(raw_ratio, 0.2) ** 0.72) * (1.0 + tax_rate)
+        mult = (max(raw_ratio, 0.2) ** 0.72) * (1.0 + tax_rate) * rep_mult
         if is_cap:
             mult *= 1.06
         if item.get("rust") and has_rust:
             mult *= 1.65
         if in_war and item["cat"] == "Зброя та обладунки":
             mult *= 1.20
+        if has_tower and item["cat"] == "Послуги та магія":
+            mult *= 0.85
+        if has_workshop and item["cat"] in ("Послуги та магія", "Спорядження й побут"):
+            mult *= 0.85
         mm = max(10, int(round(item["base_mm"] * mult)))
         pct = int(round((mm / item["base_mm"]) * 100))
         if pct >= 210:
@@ -241,8 +271,13 @@ def city_retail_prices(sim, burg_id):
             in_war=in_war,
             black_rust=has_rust,
             food_index=round(sim.price_index("food", sid), 2),
+            party_rep=rep_score,
+            rep_mult=round(rep_mult, 3),
+            buildings=list(blds),
+            black_market=has_bm,
+            mage_tower=has_tower,
         ),
-        categories=list(RETAIL_CATEGORIES),
+        categories=cats,
         items=items,
     )
 
@@ -265,7 +300,8 @@ def purchase_shop_item(sim, burg_id, item_id, qty=1):
         return dict(ok=False, reason="Товар не знайдено у каталозі")
     if item["available"] < count:
         return dict(ok=False, reason=f"На ринку є лише {item['available']} шт.", available=item["available"])
-    catalog = next((x for x in RETAIL_CATALOG if x["id"] == item["id"]), None)
+    all_cat = list(RETAIL_CATALOG) + list(BLACK_MARKET_CATALOG)
+    catalog = next((x for x in all_cat if x["id"] == item["id"]), None)
     if catalog is None:
         return dict(ok=False, reason="Товар не знайдено у каталозі")
     m = sim.markets[sim.burgs[bid]["market"]]
@@ -873,6 +909,14 @@ def complete_quest(sim, quest_id, success=True):
     out = dict(quest, status="completed" if success else "failed",
                completed_tick=sim.tick_index(), paid_zm=int(paid), payment_note=note)
     board["completed"].append(out)
+    # Оновлюємо гаманець та репутацію D&D-партії
+    p = ensure_party(sim)
+    if success:
+        p["gold_zm"] = round(float(p.get("gold_zm", 0.0)) + paid, 2)
+        if sid:
+            adjust_party_rep(sim, "state", sid, 10)
+    elif sid:
+        adjust_party_rep(sim, "state", sid, -8)
     sim.log("gm", f"Квест «{quest['title']}»: {'успішно' if success else 'провал'}." +
             (f" Виплачено {int(paid)} зм." if paid else " Нагороди не виплачено."))
     return out
@@ -935,3 +979,314 @@ def generate_npc(sim, state_id=None, role=None):
     faction = rng.choice(candidates) if candidates else "Місцева громада"
     return dict(name=name, role=role_out, faction=faction, traits=traits, hook=hook,
                 location=sim.sname(sid) if sid is not None else "Світ")
+
+
+# ---------------------------------------------------------------------------
+# Трекер D&D-партії гравців на карті світу, активи й генератор сцен
+# ---------------------------------------------------------------------------
+def ensure_party(sim):
+    """Повертає або ініціалізує об'єкт партії гравців у `world["party"]`."""
+    w = sim.w
+    p = w.get("party")
+    if not isinstance(p, dict):
+        p = {}
+        w["party"] = p
+    burgs = sorted(sim.burgs.values(), key=lambda b: (-int(bool(b.get("capital"))), -float(b.get("pop", 0.0))))
+    default_bid = burgs[0]["id"] if burgs else None
+    try:
+        bid = int(p.get("burg_id"))
+    except (TypeError, ValueError, OverflowError):
+        bid = default_bid
+    if bid not in sim.burgs:
+        bid = default_bid
+    b = sim.burgs.get(bid, {})
+    p["name"] = str(p.get("name") or "Загін Шукачів")[:80]
+    p["burg_id"] = bid
+    p["x"] = round(float(b.get("x", 0.0)), 1)
+    p["y"] = round(float(b.get("y", 0.0)), 1)
+    try:
+        g_val = float(p.get("gold_zm", 250.0))
+        p["gold_zm"] = round(max(0.0, g_val if math.isfinite(g_val) else 250.0), 2)
+    except (TypeError, ValueError, OverflowError):
+        p["gold_zm"] = 250.0
+    try:
+        sup = float(p.get("supplies_days", 14.0))
+        p["supplies_days"] = round(max(0.0, sup if math.isfinite(sup) else 14.0), 1)
+    except (TypeError, ValueError, OverflowError):
+        p["supplies_days"] = 14.0
+    try:
+        lvl = int(p.get("level", 3))
+        p["level"] = max(1, min(20, lvl))
+    except (TypeError, ValueError, OverflowError):
+        p["level"] = 3
+    mode = str(p.get("mode") or "foot")
+    p["mode"] = mode if mode in MODES else "foot"
+    rep = p.get("reputation")
+    if not isinstance(rep, dict):
+        rep = {}
+        p["reputation"] = rep
+    for k in ("states", "guilds"):
+        sub = rep.get(k)
+        if not isinstance(sub, dict):
+            rep[k] = {}
+        else:
+            clean = {}
+            for tk, tv in sub.items():
+                try:
+                    clean[str(tk)] = max(-100, min(100, int(tv)))
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            rep[k] = clean
+    if not isinstance(p.get("assets"), list):
+        p["assets"] = []
+    if not isinstance(p.get("log"), list):
+        p["log"] = []
+    return p
+
+
+def adjust_party_rep(sim, scope, target_id, delta):
+    """Змінює репутацію партії у державі або гільдії в межах [-100, +100]."""
+    p = ensure_party(sim)
+    sc = "guilds" if str(scope).lower().startswith("guild") else "states"
+    key = str(target_id)
+    try:
+        dv = int(round(float(delta)))
+    except (TypeError, ValueError, OverflowError):
+        dv = 0
+    cur = int(p["reputation"][sc].get(key, 0))
+    nxt = max(-100, min(100, cur + dv))
+    p["reputation"][sc][key] = nxt
+    return nxt
+
+
+def update_party(sim, name=None, level=None, mode=None, gold_delta=None, gold_zm=None,
+                 supplies_delta=None, supplies_days=None, rep_scope=None, rep_target=None, rep_delta=None):
+    """Оновлює параметри загону гравців (назва, рівень, золото, припаси, репутація)."""
+    p = ensure_party(sim)
+    if name is not None and str(name).strip():
+        p["name"] = str(name).strip()[:80]
+    if level is not None:
+        try:
+            p["level"] = max(1, min(20, int(level)))
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if mode is not None and str(mode) in MODES:
+        p["mode"] = str(mode)
+    if gold_zm is not None:
+        try:
+            v = float(gold_zm)
+            if math.isfinite(v):
+                p["gold_zm"] = round(max(0.0, v), 2)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if gold_delta is not None:
+        try:
+            v = float(gold_delta)
+            if math.isfinite(v):
+                p["gold_zm"] = round(max(0.0, float(p["gold_zm"]) + v), 2)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if supplies_days is not None:
+        try:
+            v = float(supplies_days)
+            if math.isfinite(v):
+                p["supplies_days"] = round(max(0.0, v), 1)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if supplies_delta is not None:
+        try:
+            v = float(supplies_delta)
+            if math.isfinite(v):
+                p["supplies_days"] = round(max(0.0, float(p["supplies_days"]) + v), 1)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    if rep_scope and rep_target is not None and rep_delta is not None:
+        adjust_party_rep(sim, rep_scope, rep_target, rep_delta)
+    return p
+
+
+def move_party(sim, to_burg_id, mode=None, consume_supplies=True):
+    """Переміщує токен партії до іншого міста, витрачає припаси й генерує сцену."""
+    p = ensure_party(sim)
+    cur_bid = p.get("burg_id")
+    dst_bid = int(to_burg_id)
+    if dst_bid not in sim.burgs:
+        raise ValueError("Місто призначення не знайдено")
+    eff_mode = str(mode) if (mode in MODES) else p.get("mode", "foot")
+    route = travel_route(sim, cur_bid, dst_bid, mode=eff_mode) if cur_bid in sim.burgs else travel_route(sim, dst_bid, dst_bid, mode=eff_mode)
+    dst_b = sim.burgs[dst_bid]
+    p["burg_id"] = dst_bid
+    p["x"] = round(float(dst_b["x"]), 1)
+    p["y"] = round(float(dst_b["y"]), 1)
+    p["mode"] = eff_mode
+
+    days_used = float(route.get("total_days", 0.0))
+    gold_spent = 0.0
+    if consume_supplies and days_used > 0:
+        cur_sup = float(p.get("supplies_days", 0.0))
+        if cur_sup >= days_used:
+            p["supplies_days"] = round(cur_sup - days_used, 1)
+        else:
+            shortage_ratio = (days_used - cur_sup) / max(days_used, 1.0)
+            p["supplies_days"] = 0.0
+            gold_spent = round((route.get("cost_mm", 0) / 10000.0) * shortage_ratio, 2)
+            p["gold_zm"] = round(max(0.0, float(p["gold_zm"]) - gold_spent), 2)
+        # Якщо партія має власний маєток у місті прибуття — поповнюються базові припаси
+        if any(a.get("kind") == "manor" and a.get("burg_id") == dst_bid for a in p.get("assets", [])):
+            p["supplies_days"] = max(float(p["supplies_days"]), 14.0)
+
+    d = sim.w["date"]
+    entry = dict(
+        y=d["year"], m=d["month"],
+        from_uk=route["from_uk"], to_uk=route["to_uk"],
+        days=route["total_days"], danger=route["danger_score"],
+        mode=route["mode_name"],
+    )
+    p["log"].append(entry)
+    if len(p["log"]) > 30:
+        del p["log"][:len(p["log"]) - 30]
+    sim.log("party", f"Партія «{p['name']}» прибула до {dst_b['uk']} ({route['mode_name']}, {route['total_days']} дн., ризик {route['danger_score']}/100).",
+            burg=dst_bid, state=dst_b["state"], sev=2)
+    scene = generate_scene(sim, dst_bid, scene_kind="road" if days_used > 0 else "tavern")
+    return dict(party=p, route=route, scene=scene, gold_spent_zm=gold_spent)
+
+
+def buy_party_asset(sim, kind, burg_id=None, name=None):
+    """Купує власний караван, корабель, таверну, маєток чи майстерню для партії."""
+    p = ensure_party(sim)
+    k = str(kind)
+    spec = PARTY_ASSET_CATALOG.get(k)
+    if not spec:
+        raise ValueError("Невідомий тип активу партії")
+    bid = int(burg_id) if burg_id not in (None, "") else p.get("burg_id")
+    if bid not in sim.burgs:
+        raise ValueError("Місто для активу не знайдено")
+    b = sim.burgs[bid]
+    if spec.get("port_only") and not b.get("port"):
+        raise ValueError("Корабель можна придбати лише у портовому місті")
+    cost = float(spec["cost_zm"])
+    if float(p.get("gold_zm", 0.0)) < cost:
+        raise ValueError(f"Недостатньо золота партії: потрібно {cost:.0f} зм")
+    p["gold_zm"] = round(float(p["gold_zm"]) - cost, 2)
+    asset_name = str(name or f"{spec['name']} ({b['uk']})")[:80]
+    aid = f"pa_{len(p['assets']) + 1}_{uuid.uuid4().hex[:5]}"
+    rec = dict(
+        id=aid, kind=k, name=asset_name,
+        burg_id=bid, burg_uk=b["uk"], state_uk=sim.sname(b["state"]),
+        cost_zm=cost, income_zm=float(spec["income_zm"]),
+        note=spec["note"],
+    )
+    p["assets"].append(rec)
+    if spec.get("mode_bonus"):
+        p["mode"] = spec["mode_bonus"]
+    sim.log("party", f"Партія «{p['name']}» придбала актив: {asset_name} за {cost:.0f} зм.",
+            burg=bid, state=b["state"], sev=2)
+    return dict(party=p, asset=rec)
+
+
+def generate_scene(sim, burg_id=None, scene_kind="auto"):
+    """Генерує контекстну D&D-сцену (таверна, тракт, двір намісника, чорний ринок) для ГМ."""
+    p = ensure_party(sim)
+    bid = int(burg_id) if burg_id not in (None, "") else p.get("burg_id")
+    if bid not in sim.burgs:
+        raise KeyError("Місто не знайдено")
+    b = sim.burgs[bid]
+    sid = b["state"]
+    st = sim.states[sid]
+    pr = sim.provinces.get(b.get("province")) or {}
+    gov = pr.get("governor") or {}
+    mk = sim.markets.get(b.get("market")) or {}
+    blds = set(b.get("buildings") or ())
+    in_war = bool(PO.in_war(sim, sid))
+    siege = float(pr.get("siege", 0.0) or 0.0)
+    occ = pr.get("occupied_by") or b.get("occupied_by")
+    rep = int((p.get("reputation") or {}).get("states", {}).get(str(sid), 0))
+    hooks = generate_quest_hooks(sim, sid, limit=3)
+
+    kind = str(scene_kind or "auto").lower()
+    if kind == "auto":
+        if "black_market" in blds:
+            kind = "market"
+        elif siege > 0 or occ or float(gov.get("loyalty", 70.0)) < 40.0:
+            kind = "court"
+        else:
+            kind = "tavern"
+
+    seed = (sim.w.get("meta") or {}).get("sim_seed", 1)
+    rng = random.Random(f"{seed}-scene-{sim.tick_index()}-{bid}-{kind}-{len(p.get('log', []))}")
+    npc = generate_npc(sim, state_id=sid, role={"tavern": "шинкар", "road": "капітан варти", "court": "радник намісника", "market": "контрабандист"}.get(kind, "купець"))
+
+    if kind == "road":
+        title = f"Пригода на підходах до {b['uk']}"
+        atmosphere = (
+            f"Шлях через {pr.get('uk', st['uk'])} під наглядом {('військових патрулів' if in_war else 'дорожньої варти')}. "
+            + ("Неподалік чутно облогову канонаду." if siege > 0 else "Узбіччя жваве від обозів.")
+        )
+        checks = [
+            f"Уважність (Мудрість) DC {12 + (3 if in_war else 0)}: помітити засідку або зламаний міст завчасно.",
+            "Виживання (Мудрість) DC 13: знайти безпечний об'їзд або сліди контрабандистів.",
+            f"Переконливість (Харизма) DC {13 - (2 if rep >= 25 else 0)}: домовитися з вартовими переправи без хабара.",
+        ]
+        comp = rng.choice([
+            "Перекинутий купецький віз з цінним вантажем заблокував тракт перед мостом.",
+            "Загін розвідників вимагає грамоту або подвійне воєнне мито.",
+            "У сутінках біля дороги з'явилися сліди монстрів або дезертирів.",
+        ])
+    elif kind == "court":
+        title = f"Аудієнція у твердині {b['uk']} ({pr.get('uk', st['uk'])})"
+        loy = float(gov.get("loyalty", 70.0))
+        atmosphere = (
+            f"Палати {gov.get('name', 'місцевого управителя')} (лояльність короні: {loy:.0f}%). "
+            + ("Серед васалів шепочуться про заколот." if loy < 40 else "Пильна сторожа перевіряє кожного відвідувача.")
+        )
+        checks = [
+            "Проникливість (Мудрість) DC 14: розпізнати таємні наміри намісника та його фракції.",
+            "Історія / Шляхетство (Інтелект) DC 12: бездоганно звернутися за етикетом і гербом роду.",
+            f"Переконливість (Харизма) DC {15 - (2 if rep >= 30 else (-2 if rep <= -30 else 0))}: виторгувати доступ до складів чи казни.",
+        ]
+        comp = rng.choice([
+            "Під час аудієнції прибуває гонець із тривожним донесенням про ворожі війська.",
+            "Намісник таємно пропонує партії угоду в обхід центральної влади.",
+            "У приймальні партію впізнає агент місцевої гільдії.",
+        ])
+    elif kind == "market":
+        has_bm = "black_market" in blds
+        title = f"{'Тіньові ряди Чорного ринку' if has_bm else 'Великий торг'} у {b['uk']}"
+        food_i = round(sim.price_index("food", sid), 2)
+        atmosphere = (
+            f"На ринку {mk.get('uk', b['uk'])} індекс їжі {food_i}x. "
+            + ("Під прилавками шепочуть про заборонені товари та підроблені грамоти." if has_bm else "Купці активно сперечаються про свіжі тарифи.")
+        )
+        checks = [
+            "Розслідування (Інтелект) DC 13: вирахувати, хто скуповує дефіцитний товар або керує контрабандою.",
+            "Спритність рук / Скритність (Спритність) DC 14: прослизнути до закритого аукціону або вберегти гаманець.",
+            "Залякування / Торгівля (Харизма) DC 13: збити націнку або отримати секретну знижку.",
+        ]
+        comp = rng.choice([
+            "Міська варта раптово перекриває площу з обшуком контрабанди.",
+            "Таємничий посередник шукає кур'єрів, щоб переправити вантаж через зону ембарго.",
+            "На ринку з'явився підроблений товар із тавром відомого торгового дому.",
+        ])
+    else:
+        title = f"Вечір у таверні міста {b['uk']}"
+        atmosphere = (
+            f"Тепла зала в {b['uk']} ({st['uk']}); репутація загону тут: {rep:+d}. "
+            + ("У кутку тихо сперечаються біженці з прикордоння." if sim.w.get("migration_flows") else "Мандрівники обмінюються новинами з трактів.")
+        )
+        checks = [
+            "Харизма (Виступ / Переконливість) DC 11: розпитати завсідників про таємниці міста й заробити безкоштовний постій.",
+            "Спостережливість (Мудрість) DC 13: помітити шпигуна, що підслуховує біля вогнища.",
+            "Атлетика / Статура DC 12: виграти дружню суперечку або витримати місцевий міцний трунок.",
+        ]
+        comp = rng.choice([
+            "Змучений гонець кидає на стіл запечатаний лист і падає без свідомості.",
+            "Шинкар благає влагодити бійку між найманцями двох суперницьких держав.",
+            "До столика підсідає знайомий замовник із новим терміновим дорученням.",
+        ])
+
+    return dict(
+        kind=kind, title=title, burg_id=bid, burg_uk=b["uk"], state_uk=st["uk"],
+        province_uk=pr.get("uk", st["uk"]), party_rep=rep,
+        atmosphere=atmosphere, npc=npc, checks=checks, complication=comp,
+        hooks=[dict(title=h["title"], reward=h["reward"], patron=h["patron"]) for h in hooks[:2]],
+    )

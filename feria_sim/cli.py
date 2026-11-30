@@ -460,6 +460,151 @@ def cmd_fork(a):
     print(f"{res['message']} (слот {res['slot']['id']})")
 
 
+def cmd_build(a):
+    app = get_app()
+    if a.road is not None:
+        res = app.build_road(a.road, target_kind=a.target_kind)
+    else:
+        if not a.city or not a.structure:
+            sys.exit("Вкажіть місто та споруду (або --road EDGE_IDX)")
+        b = find_burg(app.sim, a.city)
+        res = app.build_structure(b["id"], a.structure)
+    if res.get("error"):
+        sys.exit(res["error"])
+    print(res.get("message") or "Збудовано")
+
+
+def cmd_pact(a):
+    app = get_app()
+    x, y = find_state(app.sim, a.a), find_state(app.sim, a.b)
+    res = app.set_pact(x, y, a.kind, active=not a.cancel)
+    if res.get("error"):
+        sys.exit(res["error"])
+    print(res.get("message") or "Пакт оновлено")
+
+
+def cmd_party(a):
+    app = get_app()
+    act = a.action or "status"
+    if act == "move":
+        if not a.city:
+            sys.exit("Вкажіть --city для переміщення партії")
+        b = find_burg(app.sim, a.city)
+        res = app.party_move(b["id"], mode=a.mode)
+        if res.get("error"):
+            sys.exit(res["error"])
+        print(res["message"])
+        print("Сцена:", res["scene"]["title"])
+        return
+    if act == "asset":
+        if not a.kind:
+            sys.exit("Вкажіть --kind для активу (caravan, ship, tavern, manor, workshop)")
+        bid = find_burg(app.sim, a.city)["id"] if a.city else None
+        res = app.party_asset(a.kind, burg_id=bid)
+        if res.get("error"):
+            sys.exit(res["error"])
+        print(res["message"])
+        return
+    if act == "rep":
+        if not a.state or a.delta is None:
+            sys.exit("Вкажіть --state та --delta")
+        sid = find_state(app.sim, a.state)
+        res = app.party_update(rep_scope="state", rep_target=sid, rep_delta=a.delta)
+        print(f"Репутація у {app.sim.sname(sid)}: {res['party']['reputation']['states'].get(str(sid), 0)}")
+        return
+    if act == "scene":
+        bid = find_burg(app.sim, a.city)["id"] if a.city else None
+        res = app.party_scene(burg_id=bid, kind=a.kind or "auto")
+        if res.get("error"):
+            sys.exit(res["error"])
+        sc = res["scene"]
+        print(f"[{sc['kind']}] {sc['title']}")
+        print(sc["atmosphere"])
+        for ch in sc.get("checks", []):
+            print(" -", ch)
+        return
+    d = app.party_data()
+    p = d["party"]
+    print(f"Партія: {p['name']} (рівень {p['level']}) | Локація: {d['burg_uk']} ({d['state_uk']})")
+    print(f"Золото: {p['gold_zm']} зм | Припаси: {p['supplies_days']} дн. | Спосіб руху: {p['mode']}")
+    print(f"Активи ({len(p.get('assets', []))}): " + ", ".join(x["name"] for x in p.get("assets", [])) if p.get("assets") else "Активи: немає")
+
+
+def cmd_sync_obsidian(a):
+    res = get_app().sync_obsidian(vault=a.vault)
+    if res.get("error"):
+        sys.exit(res["error"])
+    print(res.get("message") or f"Оновлено держав: {res.get('count', 0)}")
+
+
+def cmd_foundry(a):
+    app = get_app()
+    bid = find_burg(app.sim, a.city)["id"] if a.city else None
+    res = app.foundry_export_data(burg_id=bid, out_dir=a.out)
+    print(f"Foundry VTT JSON експортовано у {res['out_dir']} "
+          f"(NPC: {res['counts']['actors']}, крамниць: {res['counts']['shops']}, журналів: {res['counts']['journals']})")
+
+
+def cmd_map_builder(a):
+    from . import map_builder as MB
+    app = get_app()
+    act = a.mb_action
+    if act == "create":
+        res = app.create_custom_map(dict(
+            name=a.name or "Новий Світ",
+            template=a.template,
+            states_count=a.states,
+            burgs_count=a.burgs,
+            continents=a.continents,
+            width=a.width,
+            height=a.height,
+            year=a.year,
+            era=a.era,
+            seed=a.seed,
+            save_to_library=not a.no_save,
+        ))
+    elif act == "add-state":
+        res = app.world_entity("state", "create", dict(
+            uk=a.name, name=a.name, gov_text=a.form, color=a.color,
+            capital_name=a.capital_name, x=a.x, y=a.y, create_capital=bool(a.capital_name or (a.x is not None and a.y is not None)),
+        ))
+    elif act == "add-city":
+        sid = find_state(app.sim, a.state) if a.state else next(iter(app.sim.states))
+        res = app.world_entity("burg", "create", dict(
+            uk=a.name, name=a.name, state=sid, x=a.x, y=a.y,
+            pop=a.pop, capital=a.capital, port=a.port, create_market=True,
+        ))
+    elif act == "add-province":
+        sid = find_state(app.sim, a.state) if a.state else next(iter(app.sim.states))
+        bid = find_burg(app.sim, a.city)["id"] if a.city else app.sim.states[sid].get("capital")
+        res = app.world_entity("province", "create", dict(uk=a.name, state=sid, burg=bid))
+    elif act == "add-route":
+        ba = find_burg(app.sim, a.src)["id"]
+        bb = find_burg(app.sim, a.dst)["id"]
+        res = app.world_entity("edge", "create", dict(burg_a=ba, burg_b=bb, kind=a.kind))
+    elif act == "add-marker":
+        res = app.world_entity("marker", "create", dict(name=a.name, type=a.type, x=a.x, y=a.y, notes=a.notes or ""))
+    elif act == "import":
+        if not a.file or not os.path.exists(a.file):
+            sys.exit("Вкажіть існуючий JSON-файл через --file")
+        with open(a.file, encoding="utf-8") as f:
+            payload = json.load(f)
+        res = app.import_custom_data(payload)
+    elif act == "export":
+        doc = MB.export_custom_map(app.sim, out_path=a.out)
+        if not a.out:
+            exp = app.export_map_data(save_name=a.name, save_to_library=True)
+            print(f"Карту збережено у бібліотеку: {exp['saved_path']}")
+        else:
+            print(f"Карту експортовано у {a.out} ({len(doc['pack']['states']) - 1} держав)")
+        return
+    else:
+        sys.exit(f"Невідома дія map-builder: {act}")
+    if res.get("error"):
+        sys.exit(res["error"])
+    print(res.get("message") or "Готово.")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="feria_sim", description="Симуляція економіки та подій світу Ферії")
     sp = p.add_subparsers(dest="cmd", required=True)
@@ -514,6 +659,56 @@ def main(argv=None):
     s.set_defaults(f=cmd_quests)
     s = sp.add_parser("undo", help="Відкотити останній крок симуляції"); s.set_defaults(f=cmd_undo)
     s = sp.add_parser("province", help="Паспорт провінції, її лор та намісник"); s.add_argument("name"); s.set_defaults(f=cmd_province)
+    s = sp.add_parser("build", help="Збудувати міську споруду або модернізувати дорогу")
+    s.add_argument("city", nargs="?"); s.add_argument("structure", nargs="?")
+    s.add_argument("--road", type=int, default=None); s.add_argument("--target-kind", default=None)
+    s.set_defaults(f=cmd_build)
+    s = sp.add_parser("pact", help="Укласти або розірвати дипломатичний пакт (alliance, trade_pact, embargo)")
+    s.add_argument("kind", choices=("alliance", "trade_pact", "embargo"))
+    s.add_argument("a"); s.add_argument("b"); s.add_argument("--cancel", action="store_true")
+    s.set_defaults(f=cmd_pact)
+    s = sp.add_parser("party", help="Управління D&D-партією на карті світу")
+    s.add_argument("action", nargs="?", choices=("status", "move", "asset", "rep", "scene"), default="status")
+    s.add_argument("--city", default=None); s.add_argument("--mode", default=None)
+    s.add_argument("--kind", default=None); s.add_argument("--state", default=None)
+    s.add_argument("--delta", type=int, default=None)
+    s.set_defaults(f=cmd_party)
+    s = sp.add_parser("sync-obsidian", help="Імпортувати ручні правки з Obsidian назад у світ")
+    s.add_argument("--vault", default=None); s.set_defaults(f=cmd_sync_obsidian)
+    s = sp.add_parser("foundry", help="Експортувати JSON-пакети для Foundry VTT")
+    s.add_argument("--out", default=None); s.add_argument("--city", default=None)
+    s.set_defaults(f=cmd_foundry)
+    s = sp.add_parser("map-builder", help="Конструктор власних карт і даних світу")
+    s.add_argument("mb_action", choices=("create", "add-state", "add-city", "add-province", "add-route", "add-marker", "import", "export"))
+    s.add_argument("--name", default=None)
+    s.add_argument("--template", choices=("procedural", "blank"), default="procedural")
+    s.add_argument("--states", type=int, default=6)
+    s.add_argument("--burgs", type=int, default=24)
+    s.add_argument("--continents", type=int, default=2)
+    s.add_argument("--width", type=int, default=1652)
+    s.add_argument("--height", type=int, default=924)
+    s.add_argument("--year", type=int, default=1000)
+    s.add_argument("--era", default=LD.ERA_SHORT)
+    s.add_argument("--seed", type=int, default=42)
+    s.add_argument("--no-save", action="store_true")
+    s.add_argument("--form", default="Королівство")
+    s.add_argument("--color", default=None)
+    s.add_argument("--capital-name", default=None)
+    s.add_argument("--state", default=None)
+    s.add_argument("--city", default=None)
+    s.add_argument("--src", "--a", dest="src", default=None)
+    s.add_argument("--dst", "--b", dest="dst", default=None)
+    s.add_argument("--kind", default="road")
+    s.add_argument("--type", default="ruins")
+    s.add_argument("--notes", default="")
+    s.add_argument("--x", type=float, default=None)
+    s.add_argument("--y", type=float, default=None)
+    s.add_argument("--pop", type=float, default=10.0)
+    s.add_argument("--capital", action="store_true")
+    s.add_argument("--port", action="store_true")
+    s.add_argument("--file", default=None)
+    s.add_argument("--out", default=None)
+    s.set_defaults(f=cmd_map_builder)
     a = p.parse_args(argv)
     a.f(a)
 

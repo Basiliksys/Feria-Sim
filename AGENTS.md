@@ -45,22 +45,24 @@ python -m feria_sim serve --no-browser
 | `feria_sim/_accel.py` | Опціональний шар прискорення й валідації (`orjson`, `numpy`, `lxml`, `shapely`, `pydantic`) із суворим stdlib-фолбеком та `assert_finite()` | Єдина точка опціональних імпортів |
 | `feria_sim/engine.py` | Клас `Sim`, тик (`tick()`), виробництво, попарна торгівля, каравани, споживання, ціни, населення, історія, `_intkeys`, `save_world` / `load_world` | Ядро економіки та міграції старих сейвів |
 | `feria_sim/importer.py` | Парсер Azgaar `.map`, `.map.gz`, FMG JSON, синтез економіки для ванільних карт, екстрактор SVG/hull у `map_geo.json` (включно з `prov_borders`) | Вхід із карт |
+| `feria_sim/map_builder.py` | Конструктор власних карт (процедурних або чистого полотна), генератор геометрії Вороного/hull (`rebuild_custom_geometry`), CRUD держав/міст/провінцій/доріг/маркерів/товарів/рельєфу, імпорт/експорт JSON | Повноцінне створення й редагування світів |
 | `feria_sim/geography.py` | Похідна географія (`world["geography"]`): кліматичні пояси (`polar/cold/temperate/tropical`), біом ринку, узбережжя/річки, регіональні сигнатури | Працює без збереження масиву клітинок |
-| `feria_sim/routes.py` | Граф ринкових шляхів (`market_graph`, `shortest_path`), генератор магістралей (`generate_highways`, `world["trade_routes"]`) | Спільні дороги для караванів і D&D-маршрутів |
-| `feria_sim/worldgen.py` | `build_world()`, застосування `data/content_pack.json`, `data/special_goods.json` (101..112), `data/overrides.json`, лор провінцій і намісники, `calibrate()` | Генерація й ідемпотентне калібрування |
-| `feria_sim/politics.py` | Податки, фінанси, лояльність намісників і зради, дипломатія, AI-війни, облоги/окупація/анексія провінцій, найманці, правителі, Хрестовий похід | `step_finance`, `step_politics`, `end_war`, `annex_province` |
-| `feria_sim/events.py` | 36 типів подій (`step_events`, `fire`), епідемії (`step_epidemics` + `market_immunity`), сецесія (`secede`), інтерактивні вибори ГМ (`apply_event_choice`) | Події та наслідки |
-| `feria_sim/lore_data.py` | Назви товарів (`GOODS_UK`, `GOOD_IDS`), культурні склади імен, відомі держави Ферії, форми провінцій/титули намісників, `GOVERNOR_TRAITS`, `blazon_coa`, `EVENT_CHOICES` | Словники й лор |
-| `feria_sim/dnd_tools.py` | Роздрібні ціни (`1 зм = 10 ср = 100 мм`), купівля зі складу (`purchase_shop_item`), калькулятор маршрутів (`travel_route`), квести (генерація + життєвий цикл), генератор NPC | D&D-шар для ГМ |
-| `feria_sim/web.py` | Потокобезпечний `AppState`, Undo-стек (`save/undo/`), слоти/fork (`save/slots/`), локальний HTTP-сервер, валідація/CSP/Origin-захист | Усі `GET /api/*` і `POST /api/*` |
-| `feria_sim/ui.html` | Однофайловий фронтенд (Canvas-карта з векторними контурами й шарами, таблиці, графіки, D&D-стіл, модалка провінції, редактор конфігу й overrides) | Без зовнішніх JS/CSS бібліотек |
-| `feria_sim/report.py` | Атомарний експорт нотаток у Obsidian (`DnD1\D&D1\Симуляція`): дашборд, держави, провінції, ринки, квести, маршрути, NPC, правила | Не видаляє чужі `.md`-файли |
-| `feria_sim/cli.py` | CLI-інтерфейс `python -m feria_sim ...` (ініціалізація, кроки, інспекція, `province`, `config`, `choice`, `npc`, `shop`, `fork`, `undo`) | Мутуючі команди пишуть в Undo через `AppState` |
-| `data/content_pack.json` | Дефолтний пак конфігу (`world.config`), перевизначення товарів і ваг 36 подій | Змінюється без правки Python-коду |
+| `feria_sim/routes.py` | Граф ринкових шляхів (`market_graph`, `shortest_path`), 4-рівнева еволюція доріг (`prospective -> trail -> road -> highway`, `condition`), споруди (`BUILDINGS_CATALOG`), авто-інвестиції (`step_infrastructure`), магістралі (`generate_highways`) | Спільні дороги для караванів, ШІ-будівництва й D&D-маршрутів |
+| `feria_sim/worldgen.py` | `build_world()`, застосування `data/content_pack.json`, `data/special_goods.json` (101..112), `data/overrides.json`, старт споруд/династій/хроніки, `calibrate()` | Генерація й ідемпотентне калібрування |
+| `feria_sim/politics.py` | Податки, фінанси, пакти (`alliance`/`trade_pact`/`embargo`), династії/спадкоємці, фракції нелояльних намісників (`step_factions`, `resolve_faction`), AI-війни, облоги/анексія, конструктор миру (`negotiate_peace`), найманці, Хрестовий похід | `step_finance`, `step_politics`, `end_war`, `annex_province` |
+| `feria_sim/events.py` | Події (`step_events`, `fire`, включно з `noble_conspiracy` та `faction_ultimatum`), епідемії (`step_epidemics` + `market_immunity`), сецесія (`secede`), інтерактивні вибори ГМ (`apply_event_choice`) | Події та наслідки |
+| `feria_sim/lore_data.py` | Назви товарів (`GOODS_UK`, `GOOD_IDS`), культурні склади імен, `BUILDINGS_CATALOG` (7 міських споруд), форми провінцій/титули намісників, `GOVERNOR_TRAITS`, `blazon_coa`, `EVENT_CHOICES` | Словники, споруди й лор |
+| `feria_sim/dnd_tools.py` | Роздрібні ціни (`1 зм = 100 мм`) з урахуванням репутації/Чорного ринку/Вежі магів, крамниця, маршрути (`travel_route`), трекер загону (`party`, активи `PARTY_ASSET_CATALOG`, генератор сцен `generate_scene`), квести, NPC | Повноцінний D&D-шар для ГМ |
+| `feria_sim/web.py` | Потокобезпечний `AppState`, Undo-стек (`save/undo/`), слоти/fork (`save/slots/`), локальний HTTP-сервер, валідація/CSP/Origin-захист | Усі `GET /api/*` і `POST /api/*` (включно з дипломатією, загоном, хронікою, Obsidian/Foundry) |
+| `feria_sim/ui.html` | Однофайловий фронтенд (Canvas-карта з історичним літописом, магістралями/контрабандою/біженцями/партією, таблиці, графіки, D&D-стіл із загоном, модалки провінцій і миру, редактор конфігу й overrides) | Без зовнішніх JS/CSS бібліотек |
+| `feria_sim/report.py` | Двосторонній експорт/синхронізація Obsidian (`DnD1\D&D1\Симуляція`, зберігає `## Нотатки Майстра`), експорт JSON-пакетів Foundry VTT (`export_foundry_vtt`) | Не видаляє чужі `.md`-файли |
+| `feria_sim/cli.py` | CLI-інтерфейс `python -m feria_sim ...` (включно з `build`, `pact`, `party`, `sync-obsidian`, `foundry`, `province`, `config`, `choice`, `npc`, `shop`, `fork`, `undo`) | Мутуючі команди пишуть в Undo через `AppState` |
+| `data/content_pack.json` | Дефолтний пак конфігу (`world.config`), перевизначення товарів і ваг подій | Змінюється без правки Python-коду |
 | `data/special_goods.json` | Каталог 12 регіональних спецтоварів (`id` 101..112) із прив'язкою до поясів/біомів/портів/річок | Підключається при `worldgen` |
 | `pyproject.toml` | Метадані пакета `feria-sim`, групи опціональних залежностей (`[fast]`, `[geo]`, `[web]`, `[dev]`, `[all]`), налаштування `pytest` і `ruff` | Працює і з `pip install -e .[all]`, і без нього |
 | `.agents/skills/` | Локальні скіли для ШІ-агентів: `feria-context-sync`, `feria-perf-balance`, `feria-ui-canvas` (зі скриптами звірки й бенчмарку) | Автоматично підхоплюються агентами |
-| `tests/test_feria_sim.py` | Регресійні та інтеграційні тести (`TestFeriaSim`: 31 тест) | Орієнтир усіх контрактів (`unittest` / `pytest`) |
+| `docs/ROADMAP_FEATURES.md` | Специфікація 5-столпового розширення функціоналу (інфраструктура, міста/контрабанда/міграція, дипломатія/династії, D&D-партія, Obsidian/Foundry/Літопис) | Архітектурна карта фіч |
+| `tests/test_feria_sim.py` | Регресійні та інтеграційні тести (`TestFeriaSim`: **35 тестів**) | Орієнтир усіх контрактів (`unittest` / `pytest`) |
 
 Некомічені робочі директорії (у `.gitignore`): `save/` (`world.json`, `map_geo.json`, `journal.jsonl`, `maps/`, `slots/`, `undo/`).
 
@@ -73,7 +75,7 @@ python -m feria_sim serve --no-browser
    - Серіалізація тільки з `allow_nan=False` — не допускайте `NaN`/`Inf` у стані світу; використовуйте `_finite()`.
    - Усі записи у `save/`, `data/overrides.json`, Obsidian і `save/slots/` — атомарні (`.tmp` + `os.replace()`).
 2. **Порядок `Sim.tick()`** ([engine.py](feria_sim/engine.py)):
-   `events -> produce -> trade (_step_caravans -> _dispatch_caravans -> попарна торгівля) -> consume -> update_prices -> finance -> update_population -> politics -> record_history -> date`.
+   `events -> produce -> trade (_step_caravans -> _dispatch_caravans -> попарна торгівля/контрабанда) -> consume -> update_prices -> finance -> update_population -> step_migration -> step_infrastructure -> politics (pacts, factions, wars, rulers) -> _step_party_income -> record_history(chronicle=True) -> date`.
    - `e["flow"]` оновлюється **один раз** після проходу обох напрямків (`a→b` і `b→a`), щоб не було асиметрії за ID.
    - `trade_multiplier` і `capital_constraint` не можуть зробити `stock[g] < 0` або `capital < 0`; `imported_this_tick` забороняє миттєвий перепродаж у той самий місяць.
 3. **Власність і провінції**:

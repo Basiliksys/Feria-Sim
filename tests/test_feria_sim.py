@@ -20,7 +20,7 @@ import urllib.request
 import zlib
 from unittest import mock
 
-from feria_sim import _accel as AC, cli, dnd_tools as DT, engine as E, events as EV, geography as GEO, importer as IM, lore_data as LD, politics as PO, report as RP, routes as RT, web, worldgen as WG
+from feria_sim import _accel as AC, cli, dnd_tools as DT, engine as E, events as EV, geography as GEO, importer as IM, lore_data as LD, map_builder as MB, politics as PO, report as RP, routes as RT, web, worldgen as WG
 
 
 def _sample_vanilla_map_lines(with_svg=True):
@@ -1405,6 +1405,489 @@ class TestFeriaSim(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+
+    def test_road_lifecycle_buildings_migration_and_smuggling(self):
+        """4-рівнева еволюція доріг, споруди міст, міграція біженців, контрабанда, HTTP і CLI build."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, jpath, _, sim = _build_calibrated_test_world(td, seed=21)
+            sim.w["config"]["auto_infra_enabled"] = False
+            sim.w["config"]["smuggling_enabled"] = True
+            sim.w["config"]["migration_enabled"] = True
+            for st in sim.states.values():
+                st["treasury"] = 25000.0
+
+            land_idx = next(i for i, e in enumerate(sim.edges) if not e.get("sea"))
+            edge = sim.edges[land_idx]
+            edge["kind"] = "prospective"
+            res_road, cost_r = RT.build_road(sim, land_idx, target_kind="road")
+            self.assertEqual(res_road["kind"], "road")
+            self.assertEqual(edge["kind"], "road")
+            self.assertGreater(cost_r, 0.0)
+
+            res_hw, cost_hw = RT.build_road(sim, land_idx, target_kind="highway")
+            self.assertEqual(res_hw["kind"], "highway")
+            self.assertEqual(edge["kind"], "highway")
+            self.assertGreater(cost_hw, 0.0)
+
+            # Деградація дороги під час облоги та відновлення у мирний час
+            ma_center = sim.markets[edge["a"]]["center"]
+            prov_id = sim.burgs[ma_center]["province"]
+            old_occ = sim.provinces[prov_id].get("occupied_by")
+            other_sid = next(sid for sid in sim.states if sid != sim.provinces[prov_id]["state"])
+            sim.provinces[prov_id]["occupied_by"] = other_sid
+            edge["condition"] = 95.0
+            for _ in range(3):
+                RT.step_infrastructure(sim, sim.rng, invest=False)
+            damaged_cond = edge["condition"]
+            self.assertLess(damaged_cond, 95.0)
+            sim.provinces[prov_id]["occupied_by"] = old_occ
+            sim.w["wars"] = []
+            PO.war_pairs(sim)
+            for _ in range(4):
+                RT.step_infrastructure(sim, sim.rng, invest=False)
+            self.assertGreater(edge["condition"], damaged_cond)
+
+            # Модульні споруди міст та розкриття Чорного ринку
+            base_items = len(DT.city_retail_prices(sim, 1)["items"])
+            for bld in ("manufactory", "black_market"):
+                if bld not in sim.burgs[1].get("buildings", []):
+                    spec_b, cost_b = RT.build_structure(sim, 1, bld)
+                    self.assertEqual(spec_b["id"], bld)
+                    self.assertGreater(cost_b, 0.0)
+                self.assertIn(bld, sim.burgs[1]["buildings"])
+            after_items = DT.city_retail_prices(sim, 1)["items"]
+            self.assertGreater(len(after_items), base_items)
+            self.assertTrue(any(it["cat"] == "Чорний ринок" for it in after_items))
+
+            # Ембарго + контрабандний потік
+            sa = sim.burgs[sim.markets[edge["a"]]["center"]]["state"]
+            sb = sim.burgs[sim.markets[edge["b"]]["center"]]["state"]
+            if sa == sb:
+                for e in sim.edges:
+                    ca = sim.burgs[sim.markets[e["a"]]["center"]]["state"]
+                    cb = sim.burgs[sim.markets[e["b"]]["center"]]["state"]
+                    if ca != cb:
+                        sa, sb = ca, cb
+                        break
+            if sa != sb:
+                PO.set_pact(sim, sa, sb, "embargo", True)
+                sim.tick(events=False)
+                self.assertGreater(
+                    sum(float(e.get("smuggling_flow", 0.0)) for e in sim.edges)
+                    + sum(float(m.get("shadow_share", 0.0)) for m in sim.markets.values()),
+                    0.0,
+                )
+
+            # Міграція біженців з обложеної провінції
+            sim.provinces[1]["siege"] = 75.0
+            for st in sim.states.values():
+                st["food_sat"] = 1.15
+            pop_before_1 = sim.burgs[1]["pop"] + sim.burgs[1]["rural"]
+            flows = sim.step_migration(sim.rng)
+            self.assertTrue(flows)
+            self.assertTrue(sim.w.get("migration_flows"))
+            self.assertLess(sim.burgs[1]["pop"] + sim.burgs[1]["rural"], pop_before_1)
+
+            # AppState build_structure і CLI build
+            E.save_world(sim.w, wpath)
+            app = web.AppState(wpath, jpath)
+            b2_kind = next(k for k in ("hospital", "mage_tower", "manufactory", "granary") if k not in app.sim.burgs[2].get("buildings", []))
+            r_struct = app.build_structure(2, b2_kind)
+            self.assertTrue(r_struct["ok"])
+            self.assertIn(b2_kind, app.sim.burgs[2]["buildings"])
+
+            b3_kind = next(k for k in ("hospital", "mage_tower", "manufactory", "granary") if k not in app.sim.burgs[3].get("buildings", []))
+            with mock.patch.object(cli, "WORLD_FILE", wpath), \
+                 mock.patch.object(cli, "JOURNAL_FILE", jpath), \
+                 mock.patch.object(cli, "_APP", None):
+                cli.main(["build", app.sim.burgs[3]["uk"], b3_kind])
+                w_after = E.load_world(wpath)
+                self.assertIn(b3_kind, w_after["burgs"][3]["buildings"])
+
+    def test_diplomacy_pacts_dynasties_factions_and_custom_peace(self):
+        """Пакти (союз/торгівля/ембарго), династії, фракції намісників, мирний трактат і CLI pact."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, jpath, _, sim = _build_calibrated_test_world(td, seed=22)
+            # Додамо 3-тю державу-союзника для перевірки оборонного пакту
+            st3 = json.loads(json.dumps(sim.states[2]))
+            st3["id"] = 3
+            st3["name"] = "Sylva"
+            st3["uk"] = "Лісове Князівство"
+            st3["capital"] = None
+            st3["neighbors"] = [1, 2]
+            sim.states[3] = st3
+            sim.states[1]["neighbors"] = sorted(set(sim.states[1].get("neighbors", [])) | {3})
+            sim.states[2]["neighbors"] = sorted(set(sim.states[2].get("neighbors", [])) | {3})
+            sim.w["relations"].setdefault(2, {})[3] = 60.0
+            sim.w["relations"].setdefault(1, {})[3] = 0.0
+            sim.w["relations"].setdefault(3, {})
+            for st in sim.states.values():
+                st["treasury"] = max(2000.0, float(st.get("treasury", 0.0)))
+                PO.ensure_ruler_dynasty(sim, st, sim.rng)
+                self.assertTrue(st["ruler"].get("dynasty"))
+                self.assertIn("heir", st["ruler"])
+
+            PO.set_pact(sim, 2, 3, "alliance", True)
+            self.assertTrue(PO.has_alliance(sim, 2, 3))
+            PO.set_pact(sim, 1, 2, "trade_pact", True)
+            self.assertTrue(PO.has_trade_pact(sim, 1, 2))
+
+            # Оборонний союз залучає державу 3 у війну на боці 2
+            PO.declare_war(sim, 1, 2, sim.rng)
+            self.assertTrue(sim.w["wars"])
+            war = sim.w["wars"][-1]
+            self.assertIn(3, war["defenders"])
+
+            # Фракція нелояльних намісників та врегулювання
+            for p in sim.provinces.values():
+                if p["state"] == 1:
+                    p["governor"]["loyalty"] = 5.0
+            PO.step_factions(sim, sim.rng)
+            self.assertTrue(sim.w["factions"])
+            fid = sim.w["factions"][0]["id"]
+            res_fac = PO.resolve_faction(sim, fid, "concede_tax")
+            self.assertTrue(res_fac["ok"])
+            self.assertFalse(any(f["id"] == fid for f in sim.w["factions"]))
+
+            # Інтерактивний мирний договір з анексією провінції та репараціями
+            occ_pid = next(pid for pid, p in sim.provinces.items() if p["state"] == 2)
+            sim.provinces[occ_pid]["occupied_by"] = 1
+            inc_before = float(sim.states[1].get("income_once", 0.0))
+            sl_tr_before = float(sim.states[2]["treasury"])
+            peace_res = PO.negotiate_peace(
+                sim,
+                war["id"],
+                terms={"mode": "custom", "annex_provs": [occ_pid], "reparations_pct": 25, "vassalize": False, "truce_months": 24},
+                rng=sim.rng,
+            )
+            self.assertTrue(peace_res["ok"])
+            self.assertEqual(sim.provinces[occ_pid]["state"], 1)
+            self.assertIsNone(sim.provinces[occ_pid].get("occupied_by"))
+            self.assertLess(sim.states[2]["treasury"], sl_tr_before)
+            self.assertGreater(sim.states[1]["income_once"], inc_before)
+            self.assertFalse(any(w["id"] == war["id"] for w in sim.w["wars"]))
+
+            # HTTP AppState дипломатія та CLI pact
+            E.save_world(sim.w, wpath)
+            app = web.AppState(wpath, jpath)
+            dip = app.diplomacy_data()
+            self.assertIn("pacts", dip)
+            self.assertIn("dynasties", dip)
+            pact_r = app.set_pact(1, 3, "trade_pact", True)
+            self.assertTrue(pact_r["ok"])
+            self.assertTrue(PO.has_trade_pact(app.sim, 1, 3))
+
+            with mock.patch.object(cli, "WORLD_FILE", wpath), \
+                 mock.patch.object(cli, "JOURNAL_FILE", jpath), \
+                 mock.patch.object(cli, "_APP", None):
+                cli.main(["pact", "embargo", sim.states[1]["uk"], sim.states[3]["uk"]])
+                w_after = E.load_world(wpath)
+                s_after = E.Sim(w_after)
+                self.assertTrue(PO.has_embargo(s_after, 1, 3))
+
+    def test_dnd_party_tracker_assets_reputation_and_scenes(self):
+        """D&D-трекер загону: переміщення, припаси, активи, репутація, сцени, HTTP і CLI party."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, jpath, _, sim = _build_calibrated_test_world(td, seed=23)
+            party = DT.ensure_party(sim)
+            self.assertIn("burg_id", party)
+
+            DT.update_party(sim, name="Клинки Ферії", level=6, gold_zm=3000.0, supplies_days=25)
+            self.assertEqual(sim.w["party"]["name"], "Клинки Ферії")
+
+            target_bid = 2 if sim.w["party"]["burg_id"] != 2 else 3
+            mv = DT.move_party(sim, target_bid, mode="horse", consume_supplies=True)
+            self.assertIn("party", mv)
+            self.assertEqual(sim.w["party"]["burg_id"], target_bid)
+            self.assertLessEqual(sim.w["party"]["supplies_days"], 25)
+            self.assertIn("title", mv["scene"])
+
+            # Купівля активу (майстерня дає -15% знижку і пасивний дохід)
+            asset_r = DT.buy_party_asset(sim, "workshop", burg_id=1)
+            self.assertIn("asset", asset_r)
+            self.assertTrue(sim.w["party"]["assets"])
+            gold_before = sim.w["party"]["gold_zm"]
+            sim._step_party_income()
+            self.assertGreater(sim.w["party"]["gold_zm"], gold_before)
+
+            # Репутація впливає на роздрібні ціни
+            st1 = sim.burgs[1]["state"]
+            DT.adjust_party_rep(sim, "state", st1, -90)
+            p_bad = DT.city_retail_prices(sim, 1)["items"][0]["mm"]
+            DT.adjust_party_rep(sim, "state", st1, 180)
+            p_good = DT.city_retail_prices(sim, 1)["items"][0]["mm"]
+            self.assertLess(p_good, p_bad)
+
+            sc = DT.generate_scene(sim, 1, "tavern")
+            self.assertIn("title", sc)
+            self.assertTrue(sc.get("checks") or sc.get("complication"))
+
+            # HTTP та CLI
+            E.save_world(sim.w, wpath)
+            app = web.AppState(wpath, jpath)
+            pdata = app.party_data()
+            self.assertEqual(pdata["party"]["name"], "Клинки Ферії")
+            ov = app.overview()
+            self.assertIn("party", ov)
+
+            with mock.patch.object(cli, "WORLD_FILE", wpath), \
+                 mock.patch.object(cli, "JOURNAL_FILE", jpath), \
+                 mock.patch.object(cli, "_APP", None):
+                cli.main(["party", "move", "--city", sim.burgs[1]["uk"], "--mode", "foot"])
+                w_after = E.load_world(wpath)
+                self.assertEqual(w_after["party"]["burg_id"], 1)
+
+    def test_obsidian_two_way_sync_foundry_export_and_chronicle(self):
+        """Двостороння синхронізація Obsidian, збереження нотаток Майстра, Foundry VTT та Літопис епох."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, jpath, _, sim = _build_calibrated_test_world(td, seed=24)
+            vault_dir = os.path.join(td, "vault")
+            foundry_dir = os.path.join(td, "foundry")
+            ov_path = os.path.join(td, "overrides.json")
+
+            # Літопис епох накопичує снапшоти кордонів при симуляції
+            sim.run(6)
+            self.assertGreaterEqual(len(sim.w.get("chronicle", [])), 2)
+            self.assertTrue(sim.w["chronicle"][-1].get("prov_owners"))
+
+            # Експорт у Obsidian + ручні правки + збереження секції «Нотатки Майстра»
+            RP.write_all(sim, vault_dir)
+            st_dir = os.path.join(vault_dir, "Держави")
+            md_files = [os.path.join(st_dir, f) for f in os.listdir(st_dir) if f.endswith(".md")]
+            self.assertTrue(md_files)
+            target_md = md_files[0]
+            txt = open(target_md, encoding="utf-8").read()
+            new_uk = "Королівство Обсидіану"
+            lines = txt.splitlines()
+            for idx, line in enumerate(lines):
+                if line.startswith("назва_укр:"):
+                    lines[idx] = f"назва_укр: {new_uk}"
+            txt = "\n".join(lines) + "\n\n## Нотатки Майстра\nТаємний орден у підземеллі.\n"
+            with open(target_md, "w", encoding="utf-8") as f:
+                f.write(txt)
+
+            sync_res = RP.sync_from_obsidian(sim, vault_dir, overrides_path=ov_path)
+            self.assertTrue(sync_res["ok"])
+            self.assertGreaterEqual(sync_res["count"], 1)
+            self.assertTrue(any(st.get("uk") == new_uk for st in sim.states.values()))
+
+            RP.write_all(sim, vault_dir)
+            found_note = False
+            for fn in os.listdir(st_dir):
+                if fn.endswith(".md") and "Таємний орден у підземеллі." in open(os.path.join(st_dir, fn), encoding="utf-8").read():
+                    found_note = True
+                    break
+            self.assertTrue(found_note)
+
+            # Експорт у Foundry VTT
+            f_res = RP.export_foundry_vtt(sim, foundry_dir)
+            self.assertTrue(f_res["ok"])
+            for fname in ("actors_npcs.json", "shops_markets.json", "journals_world.json"):
+                fp = os.path.join(foundry_dir, fname)
+                self.assertTrue(os.path.exists(fp))
+                self.assertIsInstance(json.loads(open(fp, encoding="utf-8").read()), (dict, list))
+
+            # HTTP та CLI перевірка (overrides_file ізольований у TemporaryDirectory)
+            E.save_world(sim.w, wpath)
+            app = web.AppState(wpath, jpath)
+            app.overrides_file = ov_path
+            chr_data = app.chronicle_data(limit=10)
+            self.assertTrue(chr_data["entries"])
+            f_api = app.foundry_export_data(out_dir=foundry_dir)
+            self.assertTrue(f_api["ok"])
+            sync_api = app.sync_obsidian(vault=vault_dir)
+            self.assertTrue(sync_api["ok"])
+
+            with mock.patch.object(cli, "WORLD_FILE", wpath), \
+                 mock.patch.object(cli, "JOURNAL_FILE", jpath), \
+                 mock.patch.object(cli, "OVERRIDES", ov_path), \
+                 mock.patch.object(cli, "_APP", None):
+                cli.main(["foundry", "--out", foundry_dir])
+                cli.main(["sync-obsidian", "--vault", vault_dir])
+
+    def test_create_custom_map_procedural_and_blank(self):
+        """Генератор власних карт: процедурний світ та чисте полотно, збереження у бібліотеку та повторний імпорт."""
+        with tempfile.TemporaryDirectory() as td:
+            maps_dir = os.path.join(td, "maps")
+            sim_proc, saved_proc = MB.create_custom_world(dict(
+                name="Нова Ера", template="procedural", states_count=4, burgs_count=14,
+                continents=2, width=1400, height=800, year=980, era="Т.Е.", seed=77,
+                save_to_library=True,
+            ), maps_dir=maps_dir)
+            self.assertIsNotNone(saved_proc)
+            self.assertTrue(os.path.exists(saved_proc))
+            self.assertEqual(len(sim_proc.states), 4)
+            self.assertEqual(len(sim_proc.burgs), 14)
+            self.assertEqual(sim_proc.w["date"]["year"], 980)
+            self.assertEqual(sim_proc.w["meta"]["era"], "Т.Е.")
+            geo_path = os.path.join(td, "map_geo.json")
+            geo = MB.rebuild_custom_geometry(sim_proc, geo_path=geo_path)
+            self.assertTrue(os.path.exists(geo_path))
+            self.assertEqual(len(geo["states"]), 4)
+            self.assertTrue(geo["land"])
+
+            # Перевірка чистого полотна + крок симуляції
+            sim_blank, saved_blank = MB.create_custom_world(dict(
+                name="Чистий Світ", template="blank", save_to_library=True,
+            ), maps_dir=maps_dir)
+            self.assertEqual(len(sim_blank.states), 1)
+            self.assertEqual(len(sim_blank.burgs), 1)
+            sim_blank.run(2)
+            self.assertEqual(sim_blank.w["date"]["month"], 3)
+
+            # Експорт у JSON та повторний імпорт через AppState.switch_map
+            export_path = os.path.join(maps_dir, "exported_world.json")
+            doc = MB.export_custom_map(sim_proc, out_path=export_path)
+            self.assertTrue(os.path.exists(export_path))
+            self.assertIn("feria_custom_geo", doc)
+            reimp = IM.import_map(export_path)
+            self.assertEqual(len(reimp["states"]), 4)
+
+    def test_world_entity_crud_lifecycle(self):
+        """Повний CRUD для власних даних: держава, місто/ринок, провінція, шлях, маркер, товар, рельєф."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, jpath, _, sim = _build_calibrated_test_world(td, seed=31)
+            geo_path = os.path.join(td, "map_geo.json")
+
+            # 1) Створення та редагування держави зі столицею
+            r_st = MB.world_entity_crud(sim, "state", "create", dict(
+                uk="Арнорія", gov_text="Республіка", color="#5fb7c9",
+                ruler_name="Архонт Лаель", capital_name="Срібноград", x=760, y=410,
+            ), geo_path=geo_path)
+            self.assertTrue(r_st["ok"])
+            new_sid = r_st["id"]
+            self.assertIn(new_sid, sim.states)
+            self.assertEqual(sim.states[new_sid]["gov_text"], "Республіка")
+            r_st_u = MB.world_entity_crud(sim, "state", "update", dict(
+                id=new_sid, treasury=1800, ruler_name="Архонт Вергілій",
+            ), geo_path=geo_path)
+            self.assertTrue(r_st_u["ok"])
+            self.assertEqual(sim.states[new_sid]["treasury"], 1800.0)
+
+            # 2) Місто з власним ринком та ресурсами + переміщення
+            r_bg = MB.world_entity_crud(sim, "burg", "create", dict(
+                uk="Золотий Берег", state=new_sid, x=810, y=450, pop=16, port=True,
+                raw=["Зерно", "Залізо"], crafts=["Зброя"], create_market=True,
+            ), geo_path=geo_path)
+            self.assertTrue(r_bg["ok"])
+            new_bid = r_bg["id"]
+            self.assertTrue(sim.burgs[new_bid]["port"])
+            self.assertTrue(sim.burgs[new_bid]["raw"])
+            MB.world_entity_crud(sim, "burg", "update", dict(id=new_bid, x=835, y=462), geo_path=geo_path)
+            self.assertEqual(sim.burgs[new_bid]["x"], 835.0)
+
+            # 3) Провінція, шлях, маркер, кастомний товар і рельєф
+            r_pr = MB.world_entity_crud(sim, "province", "create", dict(
+                uk="Срібна Марка", state=new_sid, burg=new_bid, governor_name="Лорд Кассіан",
+            ), geo_path=geo_path)
+            self.assertTrue(r_pr["ok"])
+            new_pid = r_pr["id"]
+            self.assertIn(new_pid, sim.provinces)
+
+            cap_bid = sim.states[1]["capital"]
+            r_ed = MB.world_entity_crud(sim, "edge", "create", dict(
+                burg_a=cap_bid, burg_b=new_bid, kind="highway",
+            ), geo_path=geo_path)
+            self.assertTrue(r_ed["ok"])
+            self.assertTrue(any(e.get("custom") and e.get("kind") == "highway" for e in sim.edges))
+
+            r_mk = MB.world_entity_crud(sim, "marker", "create", dict(
+                name="Стародавній портал", type="portal", x=790, y=380, notes="Магічна аномалія",
+            ), geo_path=geo_path)
+            self.assertTrue(r_mk["ok"])
+            self.assertTrue(any(m.get("name") == "Стародавній портал" for m in sim.w["markers"]))
+
+            r_gd = MB.world_entity_crud(sim, "good", "create", dict(
+                name="Міфрилова руда", kind="raw", value=14.0,
+            ), geo_path=geo_path)
+            self.assertTrue(r_gd["ok"])
+            self.assertIn(r_gd["id"], sim.goods)
+
+            r_tr = MB.world_entity_crud(sim, "terrain", "add_land", dict(
+                pts=[[720, 360], [880, 360], [880, 500], [720, 500]],
+            ), geo_path=geo_path)
+            self.assertTrue(r_tr["ok"])
+            self.assertTrue(sim.w["custom_geo"]["land"])
+
+            # 4) Видалення сутностей без руйнування світу + прогін кроку симуляції
+            self.assertTrue(MB.world_entity_crud(sim, "marker", "delete", dict(id=r_mk["id"]), geo_path=geo_path)["ok"])
+            self.assertTrue(MB.world_entity_crud(sim, "province", "delete", dict(id=new_pid), geo_path=geo_path)["ok"])
+            self.assertTrue(MB.world_entity_crud(sim, "burg", "delete", dict(id=new_bid), geo_path=geo_path)["ok"])
+            self.assertTrue(MB.world_entity_crud(sim, "state", "delete", dict(id=new_sid), geo_path=geo_path)["ok"])
+            sim.run(2)
+            self.assertTrue(sim.states)
+
+    def test_import_and_export_custom_data_api_and_cli(self):
+        """HTTP API (/api/create_map, /api/world_entity, /api/import_data, /api/export_map) та CLI map-builder."""
+        with tempfile.TemporaryDirectory() as td:
+            _, wpath, jpath, _, sim = _build_calibrated_test_world(td, seed=32)
+            E.save_world(sim.w, wpath)
+            app = web.AppState(wpath, jpath)
+            app.maps_dir = os.path.join(td, "maps")
+
+            res_cr = app.create_custom_map(dict(
+                name="Астерія", template="blank", year=1100, era="К.Е.", seed=9, save_to_library=True,
+            ))
+            self.assertTrue(res_cr.get("ok"))
+            self.assertEqual(app.sim.w["meta"]["world_name"], "Астерія")
+
+            # Пакетний імпорт власних даних
+            res_imp = app.import_custom_data(dict(
+                states=[dict(uk="Князівство Валгар", gov_text="Князівство", capital_name="Валгар", x=550, y=380)],
+                burgs=[dict(uk="Рибна Бухта", state="Князівство Валгар", x=610, y=420, pop=9, port=True, create_market=True)],
+                goods=[dict(name="Зоряне скло", kind="luxury", value=18.0)],
+                markers=[dict(name="Забута вежа", type="tower", x=580, y=350)],
+            ))
+            self.assertTrue(res_imp.get("ok"))
+            self.assertTrue(any(st["uk"] == "Князівство Валгар" for st in app.sim.states.values()))
+            self.assertTrue(any(b["uk"] == "Рибна Бухта" for b in app.sim.burgs.values()))
+
+            # HTTP маршрути
+            srv = web.ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(app))
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                def post_json(path, payload):
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{port}{path}",
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        return json.loads(resp.read().decode("utf-8"))
+
+                r_ent = post_json("/api/world_entity", {
+                    "kind": "marker", "action": "create",
+                    "data": {"name": "Кристальна печера", "type": "dungeon", "x": 500, "y": 400},
+                })
+                self.assertTrue(r_ent.get("ok"))
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/export_map?save=1&name=asteria_saved", timeout=10) as resp:
+                    exp = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(exp.get("ok"))
+                    self.assertTrue(os.path.exists(exp["saved_path"]))
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+            # CLI map-builder
+            data_json = os.path.join(td, "custom_pack.json")
+            with open(data_json, "w", encoding="utf-8") as f:
+                json.dump({"markers": [{"name": "Храм Світанку", "type": "shrine", "x": 450, "y": 310}]}, f)
+            cli_out_map = os.path.join(td, "cli_export.json")
+            with mock.patch.object(cli, "WORLD_FILE", wpath), \
+                 mock.patch.object(cli, "JOURNAL_FILE", jpath), \
+                 mock.patch.object(cli, "_APP", None):
+                cli.main(["map-builder", "add-state", "--name", "Марка Ост", "--capital-name", "Остбург", "--x", "420", "--y", "300"])
+                cli.main(["map-builder", "import", "--file", data_json])
+                cli.main(["map-builder", "export", "--out", cli_out_map])
+                self.assertTrue(os.path.exists(cli_out_map))
+                w_after = E.load_world(wpath)
+                self.assertTrue(any(st["uk"] == "Марка Ост" for st in w_after["states"].values()))
+                self.assertTrue(any(m.get("name") == "Храм Світанку" for m in w_after["markers"]))
 
 
 if __name__ == "__main__":

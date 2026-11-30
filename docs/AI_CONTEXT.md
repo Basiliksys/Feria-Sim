@@ -2,7 +2,7 @@
 
 Детальний технічний довідник для ШІ-агентів, щоб швидко відновлювати повну картину проєкту без повторного читання всіх вихідних файлів.
 
-> Останнє оновлення контексту: після оптимізації стеку та геометрії (`pyproject.toml`, `_accel.py`, `lxml` + `shapely`, `gzip`, Canvas-кеш, `.agents/skills/`).
+> Останнє оновлення контексту: після реалізації 5-столпового розширення ([docs/ROADMAP_FEATURES.md](ROADMAP_FEATURES.md) — життєвий цикл доріг, споруди/міграція/контрабанда, пакти/династії/фракції/мирний трактат, трекер D&D-партії, двостороння синхронізація Obsidian, експорт Foundry VTT і «Літопис епох»).
 
 ---
 
@@ -22,13 +22,13 @@ Raw Import Dict  +  save/map_geo.json (SVG контури, prov_borders, hull ф
 save/world.json (детермінований JSON-стан світу)
    │
    ▼  engine.Sim(world) ── 1 tick = 1 місяць
-   ├──► events.py (36 подій, епідемії, сецесія, вибори ГМ)
-   ├──► routes.py + engine.py (магістралі, каравани, попарна торгівля)
-   ├──► politics.py (податки, намісники, дипломатія, облоги, анексії, реваншизм)
+   ├──► events.py (події включно з noble_conspiracy/faction_ultimatum, епідемії, сецесія, вибори ГМ)
+   ├──► routes.py + engine.py (4-рівневі дороги, стан condition, магістралі, каравани, контрабанда, міські споруди)
+   ├──► politics.py (податки, пакти/союзи/ембарго, династії/спадкоємці, фракції намісників, облоги, дипломатичний мир)
    ├──► geography.py (пояси широти, біоми, порт/річка, регіональні сигнатури)
-   ├──► dnd_tools.py (крамниці, маршрути, дошка квестів, генератор NPC)
-   ├──► web.py + ui.html (AppState, Undo/Slots/Fork, HTTP JSON API, Canvas UI)
-   ├──► report.py (експорт в Obsidian vault DnD1\D&D1\Симуляція)
+   ├──► dnd_tools.py (роздрібні ціни + Чорний ринок, крамниці, маршрути, загін гравців party, активи, репутація, сцени, квести, NPC)
+   ├──► web.py + ui.html (AppState, Undo/Slots/Fork, HTTP JSON API, Canvas UI, конструктор миру, Літопис епох)
+   ├──► report.py (двостороння синхронізація Obsidian DnD1\D&D1\Симуляція + експорт JSON у Foundry VTT)
    └──► cli.py (python -m feria_sim <subcommand>)
 ```
 
@@ -45,15 +45,20 @@ save/world.json (детермінований JSON-стан світу)
 - `config`: параметри балансу й прапорці фіч (синхронізовані між `engine.CONFIG_DEFAULTS`, `data/content_pack.json` та `web.CONFIG_FIELDS` / `CONFIG_BOOL_FIELDS`)
 - `goods`: `{gid: {id, name, value, tags, unit, cover, recipes, chance, biome_out, cult_mult, [base, specialty, value_mult, origin]}}`
   - `1..71` — базові товари з `goods_default.json` (або з `.map`), `101..112` — регіональні спецтовари з `data/special_goods.json`.
-- `markets`: `{mid: {id, center, name, uk, burgs, edges, stock, price, want, want_now, capital, shop_reserved}}`
-- `burgs`: `{bid: {id, name, uk, state, core_state, occupied_by, province, market, x, y, pop, pop0, rural, capital, port, walls, citadel, culture, feature, cell, sat, raw, craft}}`
-- `states`: `{sid: {id, name, full_name, uk, form, gov_text, prefix_uk, continent, color, coins, lore, known, capital, culture, culture_name, religion, religion_name, landmass, neighbors, army, army0, army_cost, mercs, treasury, treasury_map, debt, rev0, tax_mult, poll_tax, sales_tax, prod_dev, readiness, stability, legitimacy, war_exhaustion, tech, food_sat, lux_sat, pop, pop_cache, gdp, truce, ruler: {name, age, traits, collective}, diplo_labels}}`
+- `markets`: `{mid: {id, center, name, uk, burgs, edges, stock, price, want, want_now, capital, shop_reserved, shadow_share}}`
+- `burgs`: `{bid: {id, name, uk, state, core_state, occupied_by, province, market, x, y, pop, pop0, rural, capital, port, walls, citadel, buildings: [...], culture, feature, cell, sat, raw, craft}}`
+- `states`: `{sid: {id, name, full_name, uk, form, gov_text, prefix_uk, continent, color, coins, lore, known, capital, culture, culture_name, religion, religion_name, landmass, neighbors, army, army0, army_cost, mercs, treasury, treasury_map, debt, rev0, tax_mult, poll_tax, sales_tax, prod_dev, readiness, stability, legitimacy, war_exhaustion, tech, food_sat, lux_sat, pop, pop_cache, gdp, truce, ruler: {name, age, traits, collective, dynasty, heir, consort_state}, diplo_labels}}`
 - `provinces`: `{pid: {id, name, full_name, uk, form, form_uk, state, core_state, occupied_by, siege, assimilation, burg, burgs, color, pole, coa, blazon, specialty, lore, governor: {name, age, traits, loyalty}}}`
-- `edges`: `[{a, b, dist, cap, sea, kind, pts, flow}]` — планарні географічні ребра між ринками (`kind`: `road | trail | sea | prospective`; `pts` — спрощена полілінія маршруту з `pack.routes` або пряма).
+- `edges`: `[{a, b, dist, cap, sea, kind, condition, smuggling_flow, pts, flow}]` — планарні географічні ребра між ринками (`kind`: `prospective | trail | road | highway | sea`; `condition`: `0..100%`; `pts` — спрощена полілінія маршруту з `pack.routes` або пряма).
 - `geography`: `{biomes, features, market_geo: {mid: {biome, feature, feature_name, lat, band, coast, river, province, region, specialties}}, regions: {pid: {name, state, center, markets, band, biome, coast, river, signature, specialties}}, derived}`
 - `trade_routes`: `[{id, name, markets, edges, dist, cap, sea}]` — магістралі (`routes.ensure_highways`).
 - `caravans`: `[{id, route_id, good, qty, unit_price, margin, origin, origin_market, origin_state, dest, at_market, leg_index, next_edge, eta_days, created_tick}]`
 - `relations`: `{sid_a: {sid_b: score}}` (`a < b`, `score` в `-100..+100`), `vassals`: `[[vassal_sid, suzerain_sid]]`.
+- `pacts`: `[{id, kind, a, b, since_year, since_month}]` (`kind`: `alliance | trade_pact | embargo`).
+- `factions`: `[{id, state, state_uk, kind, name, provinces, power_share, ultimatum_readiness}]` — фракції нелояльних намісників.
+- `migration_flows`: `[{from_burg, to_burg, from_market, to_market, from_uk, to_uk, people, reason}]` — активні потоки біженців.
+- `party`: `{name, level, burg_id, x, y, mode, gold_zm, supplies_days, reputation: {states, guilds}, assets: [...], log: [...]}` — D&D-загін гравців на карті світу.
+- `chronicle`: `[{tick, y, m, kind, text, events, prov_owners, war_count, pop, gdp}]` — віхи історичного атласу зі знімками кордонів провінцій.
 - `wars`: `[{id, name, attackers, defenders, score, exhaustion, start_year, start_month, captured, occupied_provs, casualties, log}]`; `war_history`: архів завершених війн.
 - `guilds`, `mercs`, `orders`, `crusade`: економічні/військові організації та сценарій Четвертого Походу на Кірос (активний лише для Ферії).
 - `mods`, `active_events`, `epidemics`, `market_immunity` (`{ep_key: until_tick}`), `quests` (`{active, completed, expired, seq}`), `npcs`, `journal` (керований ліміт записів + повний лог у `save/journal.jsonl`), `history` (`states`: останні 240 тіків; `world`: останні 1200 тіків).
@@ -76,15 +81,15 @@ SVG витягується через `lxml.etree` (з виправленим st
    - **Епідемії (`step_epidemics`)**: відстежують відвідані ринки (`visited`) і виставляють імунітет `market_immunity`, щоб хвороба вигорала без нескінченного повторного зараження; обмежена тривалість запобігає вимиранню населення.
    - **Вибори ГМ (`EVENT_CHOICES` / `apply_event_choice`)**: вибрані події записують `uid` і дозволяють одноразово застосувати одне з двох політико-економічних рішень.
 3. **Виробництво (`Sim.produce`)**:
-   - Для кожного міста обчислюється базовий множник: `labor * stab_f * prod_dev * prov_f * mods` (де `prov_f` враховує риси намісника, `0.55` при окупації та `0.75` при облозі).
+   - Для кожного міста обчислюється базовий множник: `labor * stab_f * prod_dev * prov_f * mods` (де `prov_f` враховує риси намісника, `0.55` при окупації та `0.75` при облозі). Модульні споруди (`manufactory` `+22%` ремесел, `shipyard` `+25%` верфі) підсилюють випуск.
    - Сільгосптовари (`agri_goods`) множаться на сезонність за широтою (`season(month, lat)`).
    - Ремесло (`dynamic_recipes`) може динамічно обирати прибутковіший рецепт за поточними цінами; видобута/вироблена продукція поповнює `market["stock"]`.
-4. **Торгівля та каравани (`Sim.trade`)**:
-   - Спочатку просуваються фізичні каравани (`_step_caravans`): рухаються по ребрах магістралей (`trade_routes`), платять мита й ризикують втратою частини вантажу від піратства/розбою (`_caravan_hazard`), розвантажуються при перекритті маршруту війною (`_dump_caravan`) або прибутті (`_deliver_caravan`).
+4. **Торгівля, каравани та контрабанда (`Sim.trade`)**:
+   - Просуваються фізичні каравани (`_step_caravans`) по магістралях (`trade_routes`), платять мита й ризикують втратами (знижуються спорудами уздовж маршруту).
    - Далі запускаються нові каравани (`_dispatch_caravans`, ліміт `caravan_max_active`) за позитивної маржі між вузлами магістралей.
-   - Потім працює попарна торгівля «остання миля» по `edges` (послаблена на `1 - caravan_share` для ребер магістралей). Капітал ринку й `trade_budget_factor` обмежують імпорт (`capital_constraint`), діє захист від миттєвого перепродажу (`imported_this_tick`), а `e["flow"]` оновлюється симетричною EMA **один раз після обох напрямків** (`0.7 * old + 0.3 * moved_edge`).
+   - Потім працює попарна торгівля «остання миля» по `edges` із урахуванням 4-рівневої транспортної мережі (`prospective` → `trail` → `road` → `highway`), стану доріг (`condition`), торгових пактів (`-50%` мита, `+20%` потоку) та контрабанди під час війн або ембарго (`smuggling_enabled`, `smuggling_flow`, `shadow_share`). Капітал ринку й `trade_budget_factor` обмежують імпорт (`capital_constraint`), діє захист від перепродажу (`imported_this_tick`), а `e["flow"]` оновлюється симетрично **один раз після обох напрямків**.
 5. **Споживання (`Sim.consume`)**:
-   - Міста та армія виставляють попит (`want_now`) у категоріях `food`, `utilities`, `construction`, `luxury` (плюс ціновий сигнал військового попиту `mil_demand_units`).
+   - Міста та армія виставляють попит (`want_now`) у категоріях `food`, `utilities`, `construction`, `luxury` (плюс ціновий сигнал військового попиту `mil_demand_units`). Споруда `black_market` частково знижує ефективну податкову надбавку роздрібних продажів.
    - За `demand_elasticity_enabled` ціни вище базової стискають попит (`price_elasticity`).
    - Оновлюються `b["sat"]` та експоненційне ковзне середнє попиту `m["want"]`.
 6. **Ціни й запаси (`Sim.update_prices`)**:
@@ -94,11 +99,14 @@ SVG витягується через `lxml.etree` (з виправленим st
 7. **Фінанси (`politics.step_finance`)**:
    - Подушні й торгові податки, тарифи, утримання армії/найманців, банкрутство/позики у гільдій (`guild_invest_rate`).
    - Податкові риси намісників змінюють збори; за лояльності `< 40%` — саботаж зборів (`×0.70`); в окупованих провінціях `40%` податків іде окупанту.
-8. **Населення (`Sim.update_population`)**:
-   - Компенсаційне відновлення після воєн і епідемій при `ratio <= 1.0` та добрій `food_sat`; вище `ratio > 1.0` ріст плавно гальмується до повної стелі `carry_cap * pop0` (`carry_cap = 1.65`).
-9. **Політика й війни (`politics.step_politics`)**:
-   - `step_alert`, `step_governors` (динаміка лояльності, асиміляція `assimilation`, ризик зради/бунту), `step_diplomacy` (ребалансований дрейф до сусідів і повернення до середнього), `step_stability` (м'яка цільова легітимність від стабільності замість жорсткого кроку вниз), `step_army_recovery`, `step_declarations` (AI-війни з урахуванням `war_rate` і реваншизму за втрачений `core_state`), `step_wars` -> `step_provincial_front` (облоги, здачі міст при лояльності `< 25%`, окупація), `end_war` (`annex_province`, статус-кво повернення, `_ensure_valid_capitals`, `refresh_neighbors`), `step_mercs`, `step_rulers`, `step_crusade`, а також затухання технологій (`tech_cap`, `tech_decay`).
-10. **Історія та дата**: `record_history()` (округлює GDP до `>= 0` для відображення) та зсув `date.month / date.year`.
+8. **Населення та міграція (`Sim.update_population`, `Sim.step_migration`)**:
+   - Компенсаційне відновлення після воєн і епідемій при `ratio <= 1.0` та добрій `food_sat` (бустер `granary` до `1.15x` food_sat); вище `ratio > 1.0` ріст гальмується до `carry_cap * pop0` (`1.65`).
+   - При активному `migration_enabled` із провінцій під облогою/окупацією або голодом формуються хвилі біженців (`migration_flows`) уздовж `edges` до безпечніших сусідніх ринків.
+9. **Політика, дипломатія, інфраструктура й партія (`politics.step_politics`, `routes.step_infrastructure`, `Sim._step_party_income`)**:
+   - `step_alert`, `step_governors` (динаміка лояльності, асиміляція `assimilation`, ризик зради/бунту), `step_factions` (фракції нелояльних намісників та ультиматуми), `step_diplomacy` (дрейф відносин, AI-пакти `alliance`/`trade_pact`/`embargo`), `step_stability`, `step_army_recovery`, `step_declarations` (AI-війни з реваншизмом і вступом союзників), `step_wars` -> `step_provincial_front` (`citadel_fort` оборона), `end_war` / `negotiate_peace` (інтерактивні умови миру: анексії, репарації, васалітет, перемир'я), `step_mercs`, `step_rulers` (династії, старіння спадкоємців, регентства, династичні шлюби й кризи успадкування), `step_crusade`, `hospital` (бонус стабільності й захисту від епідемій) та `mage_tower` (бонус технологій).
+   - Автоматична деградація доріг у зоні воєн/облог, відновлення в мирі, спонтанні тіньові ринки та щоквартальні AI/гільдійські інвестиції в інфраструктуру (`auto_infra_enabled`).
+   - Пасивний щомісячний прибуток активів D&D-партії (`_step_party_income`) та бонус репутації від таверн.
+10. **Історія, Літопис епох та дата**: `record_history(chronicle=True)` (оновлює `history` та додає віхи з `prov_owners` у `world["chronicle"]`) та зсув `date.month / date.year`.
 
 ---
 
@@ -106,9 +114,9 @@ SVG витягується через `lxml.etree` (з виправленим st
 
 - **`data/content_pack.json`**: завантажується у `worldgen._apply_content_pack()`.
   - `config` ключі: `price_elasticity`, `carry_cap`, `tech_cap`, `tech_decay`, `max_events_per_month`, `event_scale_by_size`, `neighbor_drift`, `army_recovery_rate`, `trade_budget_factor`, `guild_invest_rate`, `demand_elasticity_enabled`, `dynamic_recipes`, `capital_constraint`.
-  - У `engine.CONFIG_DEFAULTS` і `web.CONFIG_FIELDS` також доступні: `mil_k`, `mil_goods_per_head`, `event_rate`, `war_rate`, `caravan_enabled`, `caravan_share`, `caravan_max_active`, `caravan_hub_count`, `geography_enabled`, `special_goods_enabled`, `specialty_rate`, `craft_scale`, `transport_rate`, `birth`, `death`, `poll_k`, `admin_share`, `per_capita.*`.
+  - У `engine.CONFIG_DEFAULTS` і `web.CONFIG_FIELDS` / `web.CONFIG_BOOL_FIELDS` також доступні: `mil_k`, `mil_goods_per_head`, `event_rate`, `war_rate`, `caravan_enabled`, `caravan_share`, `caravan_max_active`, `caravan_hub_count`, `geography_enabled`, `special_goods_enabled`, `auto_infra_enabled`, `migration_enabled`, `smuggling_enabled`, `specialty_rate`, `craft_scale`, `transport_rate`, `birth`, `death`, `poll_k`, `admin_share`, `per_capita.*`.
 - **`data/special_goods.json`**: 12 регіональних спецтоварів (`id` `101..112`, прив'язані до `origin`: `bands`, `biomes`, `coast`, `river`). Під час `worldgen._apply_special_goods()` частина базової сировини (`divert`) конвертується у спецтовар з `value = base_value * value_mult` і `cover = base_cover * value_mult`.
-- **`data/overrides.json`** (створюється/правиться з UI або API): ручні правки `states`, `burgs` та `provinces` (`uk`, `governor`, `loyalty`, `specialty`, `lore`). Має ключі рівня світу (`by_world`) і глобальні/ферійські.
+- **`data/overrides.json`** (створюється/правиться з UI, API або при синхронізації з Obsidian): ручні правки `states`, `burgs` та `provinces` (`uk`, `coins`, `gov`, `ruler`, `governor`, `loyalty`, `specialty`, `lore`). Має ключі рівня світу (`by_world`) і глобальні/ферійські.
 
 ---
 
@@ -118,25 +126,25 @@ SVG витягується через `lxml.etree` (з виправленим st
 
 - **GET**:
   - `/` (`ui.html`), `/api/overview`, `/api/map_geo`, `/api/goods`, `/api/guilds`, `/api/journal?kind=&q=&limit=`
-  - `/api/state?id=`, `/api/province?id=`, `/api/market?id=`
+  - `/api/state?id=`, `/api/province?id=`, `/api/market?id=`, `/api/diplomacy`, `/api/chronicle?kind=&limit=`, `/api/foundry_export`, `/api/export_map?save=&name=`
   - `/api/config`, `/api/event_choices`, `/api/slots`, `/api/job?id=`
-  - `/api/retail?burg=` (та `/api/shop?burg=`), `/api/route?from=&to=&mode=`, `/api/quests?state=`, `/api/quest_board?state=`, `/api/npc`
+  - `/api/retail?burg=` (та `/api/shop?burg=`), `/api/route?from=&to=&mode=`, `/api/quests?state=`, `/api/quest_board?state=`, `/api/npc`, `/api/party`
 - **POST**:
-  - Симуляція та час: `/api/step`, `/api/step_async`, `/api/undo`, `/api/build_road`
-  - Політика й події: `/api/fire`, `/api/declare`, `/api/peace`, `/api/set_state`, `/api/event_choice`, `/api/set_config`
-  - D&D-шар: `/api/quest_accept`, `/api/quest_complete`, `/api/shop_buy`, `/api/npc`
-  - Редактор / збереження / карти: `/api/override`, `/api/fork`, `/api/save_slot`, `/api/load_slot`, `/api/delete_slot`, `/api/report`, `/api/upload_map`, `/api/switch_map`
+  - Симуляція та інфраструктура: `/api/step`, `/api/step_async`, `/api/undo`, `/api/build_road`, `/api/build_structure`
+  - Політика, дипломатія й події: `/api/fire`, `/api/declare`, `/api/peace`, `/api/set_state`, `/api/event_choice`, `/api/set_config`, `/api/pact`, `/api/resolve_faction`
+  - D&D-шар та партія: `/api/quest_accept`, `/api/quest_complete`, `/api/shop_buy`, `/api/npc`, `/api/party_move`, `/api/party_update`, `/api/party_asset`, `/api/party_scene`
+  - Редактор / конструктор карт / збереження / інтеграції: `/api/override`, `/api/fork`, `/api/save_slot`, `/api/load_slot`, `/api/delete_slot`, `/api/report`, `/api/sync_obsidian`, `/api/upload_map`, `/api/switch_map`, `/api/create_map`, `/api/world_entity`, `/api/import_data`
 
 ### Фронтенд (`ui.html`)
 
-- **Карта (Canvas + Path2D + offscreen-кеш)**: режими `political`, `provinces` (заливні полігони `GEO.provBodies` за лояльністю / окупацією / переходом територій, облоги `⚔`, клікабельність будь-якої точки провінції), `food`, `stability`, `wealth`, `war`, `trade` (географічні торгові потоки по полілініях доріг/стежок/морських ліній + підсвічені пунктиром перспективні тракти `prospective_roads` з побудовою в 1 клік), а також шари задоволеності, лояльності, дефіциту, географії та маршрутів/караванів.
+- **Карта (Canvas + Path2D + offscreen-кеш)**: режими `political`, `provinces` (заливні полігони `GEO.provBodies` за лояльністю / окупацією / переходом територій або історичні кордони з `chronicle`, облоги `⚔`, клікабельність будь-якої точки провінції), `food`, `stability`, `wealth`, `war`, `trade` (географічні торгові потоки для `highway`/`road`/`trail`/`sea`, фіолетова штрихова контрабанда, червона індикація пошкодження `condition < 65%`, підсвічені пунктиром проєкти `prospective_roads` з побудовою в 1 клік), а також шари задоволеності, лояльності, дефіциту, географії, маршрутів/караванів, дуги міграції (`migration_flows`) і золотий жетон D&D-загону (`DATA.party`).
 - **Продуктивність**: HTTP-відповіді `>= 1024 Б` стискаються через `gzip` при `Accept-Encoding: gzip`, рендер зуму/перетягування батчиться через `requestAnimationFrame` (`scheduleDrawMap`), статичний векторний шар кешується в `_geoLayerCache`, а тривалі прогони (`months >= 6`) використовують `/api/step_async` + опитування `/api/job`.
-- **Вкладки / модалки**: Огляд і Держави (із таблицею провінцій та `#prov-modal`), Ринки й Товари, 🎲 D&D Стіл (крамниця з купівлею, маршрути, дошка квестів, NPC-генератор), Війни/Похід/Гільдії, Журнал і Керування ГМ (`config`, `event_choices`, `overrides`, `slots`/`fork`, імпорт карти).
+- **Вкладки / модалки**: Огляд («Літопис епох» зі слайдером історії кордонів), Держави (таблиця провінцій, конструктор споруд у містах, `#prov-modal`), Ринки й Товари, 🎲 D&D Стіл (керування загоном гравців, активи, репутація, генератор сцен, роздріб + Чорний ринок, крамниця, маршрути, дошка квестів, NPC-генератор), Війни/Похід/Дипломатія/Гільдії (пакти, фракції намісників, династії, інтерактивний `#peace-modal`), Журнал і Керування ГМ (`config`, `event_choices`, `overrides`, `slots`/`fork`, імпорт карти, Obsidian Sync, Foundry VTT).
 
 ### Заходи безпеки (`web.py`, `report.py`, `ui.html`)
 
 - Сервер приймає запити лише з дозволених `Host` (включаючи IPv6 `[::1]:port` і `::1:port`), перевіряє `Origin` та `Sec-Fetch-Site` для `POST`, виставляє `CSP` і `X-Content-Type-Options: nosniff`, відхиляє `NaN`/`Infinity` у JSON-вході (`parse_constant=reject_constant`), обмежує розміри тіла (`24 МБ`) та розпакованої карти (`64 МБ`).
-- Валідація імен слотів (`SAFE_SLOT_ID`) та карт (`SAFE_MAP_NAME`), containment шляхів у Obsidian (`_vault_target`), повне екранування в JS (`escHtml`).
+- Валідація імен слотів (`SAFE_SLOT_ID`) та карт (`SAFE_MAP_NAME`), containment шляхів у Obsidian (`_vault_target`), повне екранування в JS (`escHtml()`, `jsArg()`).
 
 ---
 
@@ -145,20 +153,22 @@ SVG витягується через `lxml.etree` (з виправленим st
 ### Команди CLI (`python -m feria_sim ...`)
 
 - Ініціалізація та крок: `init`, `run`, `undo`, `fork <name>`
-- Інспекція: `status`, `state <name>`, `city <name>`, `province <name>`, `price <good>`, `events`, `wars`, `report`
-- Керування: `fire <key>`, `declare <a> <b>`, `peace <a> <b>`, `set <state> <field> <value>`, `choice <uid> <choice_id>`, `config get|set [key] [val]`
-- D&D: `retail <city>`, `shop <city> <item> [--qty N]`, `route <src> <dst> [--mode foot|wagon|horse|ship]`, `quests [accept|complete] [id]`, `npc [--state] [--role]`
-- Веб: `serve [--host] [--port] [--vault] [--no-browser]`
+- Інспекція: `status`, `state <name>`, `city <name>`, `province <name>`, `price <good>`, `events`, `wars`, `report`, `sync-obsidian [--vault PATH]`, `foundry [--out DIR] [--city NAME]`
+- Керування та дипломатія: `fire <key>`, `declare <a> <b>`, `peace <a> <b>`, `set <state> <field> <value>`, `choice <uid> <choice_id>`, `config get|set [key] [val]`, `build [<city> <structure> | --road IDX [--target-kind]]`, `pact <alliance|trade_pact|embargo> <a> <b> [--cancel]`
+- D&D: `retail <city>`, `shop <city> <item> [--qty N]`, `route <src> <dst> [--mode foot|wagon|horse|ship]`, `quests [accept|complete] [id]`, `npc [--state] [--role]`, `party [status|move|asset|rep|scene] [--city] [--mode] [--kind] [--state] [--delta]`
+- Веб та конструктор: `serve [--host] [--port] [--vault] [--no-browser]`, `map-builder <create|add-state|add-city|add-province|add-route|add-marker|import|export>`
 
-### Obsidian (`DnD1\D&D1\Симуляція`)
+### Obsidian (`DnD1\D&D1\Симуляція`) і Foundry VTT
 
-`report.write_all()` генерує/оновлює (лише керовані `.md`-файли): `Дашборд.md`, `Наступна сесія.md`, `Правила симуляції.md`, `Війни.md`, `Гільдії та найманці.md`, `Похід на Кірос.md`, `Квести.md`, `Маршрути та небезпека.md`, `Персонажі та фракції.md`, `Держави/*.md` (архівує ліквідовані), `Ринки/*.md`, `Товари/*.md`, `Журнал/*.md`.
+- `report.write_all()` генерує/оновлює (лише керовані `.md`-файли, зберігаючи `## Нотатки Майстра` у картках держав): `Дашборд.md`, `Наступна сесія.md`, `Правила симуляції.md`, `Війни.md`, `Гільдії та найманці.md`, `Похід на Кірос.md`, `Квести.md`, `Маршрути та небезпека.md`, `Персонажі та фракції.md`, `Держави/*.md` (з YAML-метаданими та архівацією ліквідованих), `Ринки/*.md`, `Товари/*.md`, `Журнал/*.md`.
+- `report.sync_from_obsidian()` читає ручні зміни YAML frontmatter з `Держави/*.md` і оновлює `sim.states` та `overrides.json`.
+- `report.export_foundry_vtt()` експортує сумісні з Foundry VTT пакети: `actors_npcs.json`, `shops_markets.json`, `journals_world.json`.
 
 ---
 
 ## 7. Набір тестів (`tests/test_feria_sim.py`)
 
-Усі **31** тестів запускаються командою `python -m unittest discover -s tests -v` або `pytest -v`:
+Усі **38** тестів запускаються командою `python -m unittest discover -s tests -v` або `pytest -v`:
 - Імпорт/формати й SVG (`test_import_formats`), калібрування (`test_calibration_and_simulation_invariants`)
 - D&D: роздріб/маршрути (`test_dnd_tools_retail_and_routes`), вибори подій/квести/крамниця (`test_event_choices_quest_lifecycle_and_shop_stock`)
 - Конфіг/пак (`test_config_contract_and_content_pack`), CLI+Undo (`test_cli_new_commands_and_undo`), звіти Obsidian (`test_report_outputs_are_dynamic_and_keep_unknown_notes`)
@@ -169,6 +179,7 @@ SVG витягується через `lxml.etree` (з виправленим st
 - Географія, спецтовари, каравани (`test_caravan_highways_and_delivery`, `test_caravan_config_and_legacy_save`, `test_geography_registry`, `test_geography_legacy_save`, `test_corrupted_geography_is_rebuilt`, `test_special_goods_catalog_and_conversion`, `test_special_goods_can_be_disabled`).
 - Прискорення та геометрія (`test_acceleration_geo_polygons_and_web_gzip` — `orjson`/`numpy`/`lxml`/`shapely` паритет, фікс самозакривних `<g .../>`, `prov_bodies`, `gzip` API, `/api/step_async`).
 - Географічні торгові потоки та будівництво доріг (`test_geographic_edges_and_prospective_road_build` — планарний граф Габріеля, трасування `pack.routes`, апгрейд застарілих хорд, `recommend_roads`, `POST /api/build_road` + Undo).
+- 5-столпове розширення: інфраструктура/споруди/міграція/контрабанда (`test_road_lifecycle_buildings_migration_and_smuggling`), дипломатія/династії/фракції/мир (`test_diplomacy_pacts_dynasties_factions_and_custom_peace`), трекер D&D-партії (`test_dnd_party_tracker_assets_reputation_and_scenes`), двосторонній Obsidian/Foundry VTT/Літопис епох (`test_obsidian_two_way_sync_foundry_export_and_chronicle`).
 
 ---
 

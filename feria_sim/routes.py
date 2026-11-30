@@ -13,14 +13,32 @@ import os
 
 from . import lore_data as LD
 
-_KIND_GRAPH_W = {"road": 0.78, "trail": 1.05, "sea": 1.25, "prospective": 1.65}
+_KIND_GRAPH_W = {"highway": 0.62, "road": 0.78, "trail": 1.05, "sea": 1.25, "prospective": 1.65}
+_ROAD_LEVELS = ("prospective", "trail", "road", "highway")
+_ROAD_MULT = {"trail": 1.4, "road": 2.8, "highway": 5.2}
+_ROAD_MIN_COST = {"trail": 90.0, "road": 180.0, "highway": 360.0}
+_ROAD_CAP_MULT = {"trail": 1.25, "road": 1.65, "highway": 2.30}
+_ROAD_CAP_FLOOR = {"trail": 16.0, "road": 25.0, "highway": 42.0}
 
 
-def _road_build_cost(e):
+def _next_road_kind(cur_kind, target_kind=None):
+    cur = cur_kind if cur_kind in _ROAD_LEVELS else "trail"
+    if target_kind in _ROAD_LEVELS[1:]:
+        return target_kind
+    if cur in ("prospective", "trail"):
+        return "road"
+    if cur == "road":
+        return "highway"
+    return "highway"
+
+
+def _road_build_cost(e, target_kind=None):
     dist = max(10.0, _num(e.get("dist"), 50.0))
-    kind = e.get("kind") or ("sea" if e.get("sea") else "trail")
-    mult = 1.6 if kind == "trail" else 3.0
-    return float(round(max(60.0, dist * mult)))
+    cur = e.get("kind") or ("sea" if e.get("sea") else "trail")
+    nxt = _next_road_kind(cur, target_kind)
+    mult = _ROAD_MULT.get(nxt, 2.8)
+    floor_c = _ROAD_MIN_COST.get(nxt, 180.0)
+    return float(round(max(floor_c, dist * mult)))
 
 
 def simplify_polyline(pts, max_pts=18):
@@ -314,6 +332,8 @@ def build_geographic_edges(markets, mk_center, pair_units, routes_raw=None, dist
             kind=kind,
             pts=pts,
             flow=0.0,
+            condition=100.0,
+            smuggling_flow=0.0,
         ))
 
     if not has_raw_routes:
@@ -372,6 +392,10 @@ def upgrade_legacy_edges(sim):
     bloated = len(edges) > max(16, int(len(sim.markets) * 2.8))
     missing = any(not isinstance(e, dict) or "kind" not in e or "pts" not in e for e in edges)
     if not (not edges or bloated or missing):
+        for e in edges:
+            if isinstance(e, dict):
+                e.setdefault("condition", 100.0)
+                e.setdefault("smuggling_flow", 0.0)
         return False
 
     old_flow = {}
@@ -414,7 +438,7 @@ def upgrade_legacy_edges(sim):
 
 
 def recommend_roads(sim, limit=10):
-    """Ранжує перспективні сухопутні дороги (стежки чи відсутні прямі шляхи) для будівництва."""
+    """Ранжує перспективні сухопутні дороги (бездоріжжя, стежки, тракти → магістралі)."""
     m_pops = {}
     for mid, m in sim.markets.items():
         m_pops[mid] = sum(
@@ -426,7 +450,7 @@ def recommend_roads(sim, limit=10):
         if e.get("sea"):
             continue
         kind = e.get("kind") or "trail"
-        if kind not in ("trail", "prospective"):
+        if kind not in ("prospective", "trail", "road"):
             continue
         a, b = e.get("a"), e.get("b")
         if a not in sim.markets or b not in sim.markets:
@@ -453,14 +477,21 @@ def recommend_roads(sim, limit=10):
         top_goods = [LD.good_uk(g, sim.goods) for _, g in comp_items[:3]]
 
         flow = max(0.0, _num(e.get("flow"), 0.0))
-        potential = round(gravity * 1.8 + comp_score + flow * 0.12 + (80.0 if kind == "prospective" else 35.0), 1)
-        cost_zm = _road_build_cost(e)
+        bonus = 80.0 if kind == "prospective" else (35.0 if kind == "trail" else 10.0)
+        potential = round(gravity * 1.8 + comp_score + flow * 0.12 + bonus, 1)
+        target_kind = _next_road_kind(kind)
+        cost_zm = _road_build_cost(e, target_kind=target_kind)
         roi = round(potential / max(cost_zm, 1.0), 2)
         pts = e.get("pts")
         if not pts:
             ca, cb = sim.burgs[ma["center"]], sim.burgs[mb["center"]]
             pts = [[round(ca["x"], 1), round(ca["y"], 1)], [round(cb["x"], 1), round(cb["y"], 1)]]
         mx, my = _edge_midpoint(pts)
+        action_map = {
+            "prospective": "Прокласти торговий тракт",
+            "trail": "Розбудувати стежку до тракту",
+            "road": "Прокласти імперську магістраль",
+        }
         recs.append(dict(
             edge_index=ei,
             a=a, b=b, a_uk=ma.get("uk", str(a)), b_uk=mb.get("uk", str(b)),
@@ -468,7 +499,9 @@ def recommend_roads(sim, limit=10):
             state_a_uk=sim.sname(sa) if sa in sim.states else "—",
             state_b_uk=sim.sname(sb) if sb in sim.states else "—",
             kind=kind,
-            action_uk="Прокласти новий тракт" if kind == "prospective" else "Розбудувати стежку до тракту",
+            target_kind=target_kind,
+            condition=round(_num(e.get("condition"), 100.0), 1),
+            action_uk=action_map.get(kind, "Модернізувати дорогу"),
             dist=round(dist, 1),
             flow=round(flow, 1),
             potential=potential,
@@ -482,37 +515,204 @@ def recommend_roads(sim, limit=10):
     return recs[:max(1, int(limit))]
 
 
-def build_road(sim, edge_index):
-    """Будує або модернізує сухопутний шлях (edge_index) до повноцінного тракту."""
+def build_road(sim, edge_index, target_kind=None, actor_uk=None, payer_guild=None):
+    """Будує або модернізує сухопутний шлях (prospective → trail → road → highway) або ремонтує його."""
     idx = int(edge_index)
     if idx < 0 or idx >= len(sim.edges):
         raise ValueError("Маршрут не знайдено")
     e = sim.edges[idx]
     if e.get("sea"):
         raise ValueError("Неможливо прокласти суходільну дорогу по морському маршруту")
-    if e.get("kind") == "road":
-        raise ValueError("На цьому маршруті вже є капітальний тракт")
+    cur_kind = e.get("kind") or "trail"
+    cond = _num(e.get("condition"), 100.0)
+    nxt = _next_road_kind(cur_kind, target_kind)
+    if cur_kind == "highway" and (target_kind in (None, "highway")) and cond >= 98.0:
+        raise ValueError("На цьому маршруті вже діє імперська магістраль у доброму стані")
+    if cur_kind == nxt and cond < 98.0:
+        cost_zm = round(max(40.0, _road_build_cost(e, target_kind=cur_kind) * 0.25 * (100.0 - cond) / 100.0), 1)
+    else:
+        cost_zm = _road_build_cost(e, target_kind=nxt)
 
-    cost_zm = _road_build_cost(e)
     a, b = e["a"], e["b"]
     sa, sb = sim.market_state.get(a), sim.market_state.get(b)
-    if sa in sim.states and sb in sim.states and sa != sb:
+    if isinstance(payer_guild, dict):
+        payer_guild["wealth"] = max(0.0, _num(payer_guild.get("wealth"), 0.0) - cost_zm)
+    elif sa in sim.states and sb in sim.states and sa != sb:
         half = cost_zm * 0.5
-        sim.states[sa]["treasury"] = max(0.0, float(sim.states[sa].get("treasury", 0.0)) - half)
-        sim.states[sb]["treasury"] = max(0.0, float(sim.states[sb].get("treasury", 0.0)) - half)
+        sim.states[sa]["treasury"] = max(0.0, _num(sim.states[sa].get("treasury"), 0.0) - half)
+        sim.states[sb]["treasury"] = max(0.0, _num(sim.states[sb].get("treasury"), 0.0) - half)
     elif sa in sim.states:
-        sim.states[sa]["treasury"] = max(0.0, float(sim.states[sa].get("treasury", 0.0)) - cost_zm)
+        sim.states[sa]["treasury"] = max(0.0, _num(sim.states[sa].get("treasury"), 0.0) - cost_zm)
     elif sb in sim.states:
-        sim.states[sb]["treasury"] = max(0.0, float(sim.states[sb].get("treasury", 0.0)) - cost_zm)
+        sim.states[sb]["treasury"] = max(0.0, _num(sim.states[sb].get("treasury"), 0.0) - cost_zm)
 
-    e["kind"] = "road"
-    e["cap"] = round(max(_num(e.get("cap"), 10.0) * 1.5, 25.0), 2)
+    repaired_only = (cur_kind == nxt and cond < 98.0)
+    e["kind"] = nxt
+    e["condition"] = 100.0
+    if not repaired_only:
+        e["cap"] = round(max(_num(e.get("cap"), 10.0) * _ROAD_CAP_MULT.get(nxt, 1.5), _ROAD_CAP_FLOOR.get(nxt, 25.0)), 2)
+
     ma_uk = sim.markets.get(a, {}).get("uk", str(a))
     mb_uk = sim.markets.get(b, {}).get("uk", str(b))
-    sim.log("trade", f"Збудовано торговий тракт {ma_uk} — {mb_uk} (бюджет {LD.fmt_coins(cost_zm)}).",
-            states=[s for s in {sa, sb} if s in sim.states], sev=2)
+    kind_uk = {"trail": "караванну стежку", "road": "торговий тракт", "highway": "імперську магістраль"}.get(nxt, "дорогу")
+    prefix = f"{actor_uk}: " if actor_uk else ""
+    if repaired_only:
+        msg = f"{prefix}Відновлено дорогу {ma_uk} — {mb_uk} (бюджет {LD.fmt_coins(cost_zm)})."
+    else:
+        msg = f"{prefix}Збудовано {kind_uk} {ma_uk} — {mb_uk} (бюджет {LD.fmt_coins(cost_zm)})."
+    sim.log("infra", msg, states=[s for s in {sa, sb} if s in sim.states], sev=2)
     ensure_highways(sim, rebuild=True)
     return e, cost_zm
+
+
+def build_structure(sim, burg_id, building_id, pay_from_treasury=True, payer_guild=None, actor_uk=None):
+    """Будує міську споруду з LD.BUILDINGS_CATALOG у вибраному місті."""
+    bid = int(burg_id)
+    if bid not in sim.burgs:
+        raise ValueError("Місто не знайдено")
+    bkey = str(building_id)
+    spec = LD.BUILDINGS_CATALOG.get(bkey)
+    if not spec:
+        raise ValueError("Невідомий тип споруди")
+    b = sim.burgs[bid]
+    if spec.get("port_only") and not b.get("port"):
+        raise ValueError("Портову верф можна звести лише в портовому місті")
+    blds = b.setdefault("buildings", [])
+    if not isinstance(blds, list):
+        blds = []
+        b["buildings"] = blds
+    if bkey in blds:
+        raise ValueError(f"У місті {b['uk']} вже є споруда «{spec['name']}»")
+
+    cost = float(spec.get("cost", 250.0))
+    sid = b.get("state")
+    if isinstance(payer_guild, dict):
+        payer_guild["wealth"] = max(0.0, _num(payer_guild.get("wealth"), 0.0) - cost)
+    elif pay_from_treasury and sid in sim.states:
+        sim.states[sid]["treasury"] = max(0.0, _num(sim.states[sid].get("treasury"), 0.0) - cost)
+
+    blds.append(bkey)
+    if bkey == "citadel_fort":
+        b["citadel"] = True
+    prefix = f"{actor_uk}: " if actor_uk else ""
+    sim.log("infra", f"{prefix}У місті {b['uk']} ({sim.sname(sid)}) споруджено «{spec['name']}» ({LD.fmt_coins(cost)}).",
+            state=sid, states=[sid] if sid in sim.states else [], burg=bid, sev=2)
+    return spec, cost
+
+
+def _burg_has_siege_or_occ(sim, bid):
+    b = sim.burgs.get(bid)
+    if not b:
+        return False
+    if b.get("occupied_by"):
+        return True
+    pr = sim.provinces.get(b.get("province"))
+    return bool(pr and (pr.get("occupied_by") or _num(pr.get("siege"), 0.0) > 0.0))
+
+
+def step_infrastructure(sim, rng, invest=True):
+    """Щомісячний знос/ремонт доріг та квартальні автономні інвестиції держав і гільдій."""
+    for e in sim.edges:
+        if not isinstance(e, dict) or e.get("sea"):
+            continue
+        cond = _num(e.get("condition"), 100.0)
+        a, b = e.get("a"), e.get("b")
+        if a not in sim.markets or b not in sim.markets:
+            continue
+        sa, sb = sim.market_state.get(a), sim.market_state.get(b)
+        at_war = sa in sim.states and sb in sim.states and sim.at_war(sa, sb)
+        ca, cb = sim.markets[a].get("center"), sim.markets[b].get("center")
+        hot = at_war or _burg_has_siege_or_occ(sim, ca) or _burg_has_siege_or_occ(sim, cb)
+        if hot:
+            e["condition"] = round(max(10.0, cond - rng.uniform(6.0, 14.0)), 1)
+        elif cond < 100.0:
+            e["condition"] = round(min(100.0, cond + 4.0), 1)
+        else:
+            e["condition"] = 100.0
+
+    if not invest:
+        return
+
+    if sim.cfg("smuggling_enabled", True):
+        for sid, st in sim.states.items():
+            if st.get("extinct"):
+                continue
+            high_tax = _num(st.get("tax_mult"), 1.0) > 1.35 or (st.get("ruler", {}).get("traits") and "smuggling" in st["ruler"]["traits"])
+            if not high_tax and not sim.w.get("pacts"):
+                continue
+            if rng.random() < 0.015:
+                cands = [bid for bid in sim.state_burgs.get(sid, [])
+                         if "black_market" not in (sim.burgs[bid].get("buildings") or ())]
+                if cands:
+                    bid = max(cands, key=lambda x: (_num(sim.burgs[x].get("pop"), 0.0) + (5000.0 if sim.burgs[x].get("port") else 0.0)))
+                    sim.burgs[bid].setdefault("buildings", []).append("black_market")
+                    sim.log("unrest", f"У місті {sim.bname(bid)} ({st['uk']}) сформувався підпільний Чорний ринок.",
+                            state=sid, burg=bid, sev=1)
+
+    month = int((sim.w.get("date") or {}).get("month", 1))
+    if not sim.cfg("auto_infra_enabled", True) or month not in (1, 4, 7, 10):
+        return
+
+    recs = recommend_roads(sim, limit=10)
+    invested_roads = 0
+    for rec in recs:
+        if invested_roads >= 2:
+            break
+        sa, sb = rec.get("state_a"), rec.get("state_b")
+        cost = float(rec.get("cost_zm", 999999.0))
+        if rec.get("roi", 0.0) < 0.04:
+            continue
+        payer_state = None
+        for sid in (sa, sb):
+            st = sim.states.get(sid)
+            if st and not st.get("extinct") and not any(sid in wr.get("attackers", []) or sid in wr.get("defenders", []) for wr in sim.w.get("wars", [])):
+                if _num(st.get("treasury"), 0.0) > max(cost * 1.4, _num(st.get("rev0"), 100.0) * 3.5) and _num(st.get("debt"), 0.0) <= 0.0 and _num(st.get("stability"), 50.0) > 55.0:
+                    payer_state = sid
+                    break
+        if payer_state is not None:
+            build_road(sim, rec["edge_index"], target_kind=rec.get("target_kind"), actor_uk=sim.sname(payer_state))
+            invested_roads += 1
+            continue
+        for g in sim.w.get("guilds", []) or ():
+            if not isinstance(g, dict):
+                continue
+            if g.get("market") in (rec["a"], rec["b"]) and _num(g.get("wealth"), 0.0) > max(3500.0, cost * 1.8):
+                build_road(sim, rec["edge_index"], target_kind=rec.get("target_kind"), actor_uk=g.get("name"), payer_guild=g)
+                invested_roads += 1
+                break
+
+    built_structs = 0
+    for sid, st in sorted(sim.states.items(), key=lambda kv: -_num(kv[1].get("treasury"), 0.0)):
+        if built_structs >= 2:
+            break
+        if st.get("extinct") or _num(st.get("debt"), 0.0) > 0.0 or _num(st.get("stability"), 50.0) <= 55.0:
+            continue
+        if _num(st.get("treasury"), 0.0) <= _num(st.get("rev0"), 100.0) * 4.0:
+            continue
+        if any(sid in wr.get("attackers", []) or sid in wr.get("defenders", []) for wr in sim.w.get("wars", [])):
+            continue
+        cap_id = st.get("capital")
+        if cap_id not in sim.burgs:
+            continue
+        b = sim.burgs[cap_id]
+        existing = set(b.get("buildings") or ())
+        if len(existing) >= 4:
+            continue
+        cands = []
+        for bkey in ("granary", "shipyard", "manufactory", "hospital", "mage_tower", "citadel_fort"):
+            if bkey == "shipyard" and not b.get("port"):
+                continue
+            if bkey not in existing:
+                cands.append(bkey)
+        for bkey in cands:
+            spec = LD.BUILDINGS_CATALOG.get(bkey)
+            if spec and _num(st.get("treasury"), 0.0) > float(spec["cost"]) * 2.0:
+                try:
+                    build_structure(sim, cap_id, bkey, pay_from_treasury=True, actor_uk=st["uk"])
+                    built_structs += 1
+                    break
+                except ValueError:
+                    continue
 
 
 def _num(value, default=0.0):
@@ -539,7 +739,8 @@ def market_graph(sim):
         sea = bool(e.get("sea"))
         kind = e.get("kind") or ("sea" if sea else "trail")
         kw = _KIND_GRAPH_W.get(kind, 1.25 if sea else 1.0)
-        w = max(dist, 1.0) / math.sqrt(cap) * kw
+        cond_k = 0.35 + 0.65 * _clamp(_num(e.get("condition"), 100.0) / 100.0, 0.0, 1.0)
+        w = max(dist, 1.0) / max(math.sqrt(cap) * cond_k, 0.1) * kw
         adj[a].append((b, ei, w, dist, sea))
         adj[b].append((a, ei, w, dist, sea))
     return adj

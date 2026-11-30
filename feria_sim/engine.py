@@ -47,6 +47,10 @@ CONFIG_DEFAULTS = {
     "geography_enabled": True,
     "special_goods_enabled": True,
     "specialty_rate": 1.0,
+    # інфраструктура, міграція біженців та тіньова економіка
+    "auto_infra_enabled": True,
+    "migration_enabled": True,
+    "smuggling_enabled": True,
     # існуючі ключі (фолбек для старих/неповних збережень)
     "per_capita": {"food": 10.0, "utilities": 4.0, "construction": 1.5, "luxury": 0.8},
     "craft_scale": 1.0,
@@ -212,6 +216,10 @@ class Sim:
         self.states = w["states"]
         self.provinces = w.setdefault("provinces", {})
         self.edges = w["edges"]
+        w.setdefault("pacts", [])
+        w.setdefault("factions", [])
+        w.setdefault("migration_flows", [])
+        w.setdefault("chronicle", [])
         from . import geography as GT, routes as RT
         self.geography = GT.ensure_geography(w)
         upgraded = RT.upgrade_legacy_edges(self)
@@ -221,6 +229,16 @@ class Sim:
         self.caravans = [c for c in (_normalize_caravan(x, self.goods, self.markets) for x in raw_cars) if c is not None]
         w["caravans"] = self.caravans
         self._ensure_provinces()
+        valid_blds = set(getattr(LD, "BUILDINGS_CATALOG", {}))
+        for b in self.burgs.values():
+            raw_blds = b.get("buildings")
+            b["buildings"] = [str(x) for x in raw_blds if str(x) in valid_blds] if isinstance(raw_blds, list) else []
+            if "citadel_fort" in b["buildings"]:
+                b["citadel"] = True
+        for e in self.edges:
+            if isinstance(e, dict):
+                e.setdefault("condition", 100.0)
+                e.setdefault("smuggling_flow", 0.0)
         # Нормалізація недовірених/старих даних: жоден товар чи значення не має
         # вибити симуляцію (KeyError / NaN / inf).
         goods = self.goods
@@ -312,6 +330,7 @@ class Sim:
                 m[key] = {g: max(0.0, _finite(v, 0.0)) for g, v in d.items() if g in goods} \
                     if isinstance(d, dict) else {}
             m["capital"] = _finite(m.get("capital"), seed_market_capital(_finite(cb.get("pop"), 0.0)))
+            m["shadow_share"] = max(0.0, _finite(m.get("shadow_share"), 0.0))
         self.market_state = {}
         self._good_val = {g: gd["value"] for g, gd in goods.items()}
         self._good_bulk = {}
@@ -453,6 +472,30 @@ class Sim:
         self._has_prod_g_mod = has_prod_g
         self._has_price_g_mod = has_price_g
         self._mods_dirty = False
+        self._index_pacts()
+
+    def _index_pacts(self):
+        emb, trd, ally = set(), set(), set()
+        for p in self.w.get("pacts") or ():
+            if not isinstance(p, dict):
+                continue
+            try:
+                a, b = int(p.get("a")), int(p.get("b"))
+            except (TypeError, ValueError):
+                continue
+            if a == b:
+                continue
+            pair = (min(a, b), max(a, b))
+            k = p.get("kind")
+            if k == "embargo":
+                emb.add(pair)
+            elif k == "trade_pact":
+                trd.add(pair)
+            elif k == "alliance":
+                ally.add(pair)
+        self._embargo_pairs = emb
+        self._trade_pact_pairs = trd
+        self._alliance_pairs = ally
 
     def mm(self, scope, sid, key):
         return self._mult.get((scope, sid, key), 1.0)
@@ -546,12 +589,13 @@ class Sim:
                 progress(i + 1, months)
 
     def tick(self, politics=True, events=True, advance=True, finance=True):
-        from . import events as EV, politics as PO
+        from . import events as EV, politics as PO, routes as RT
         w = self.w
         cfg = w["config"]
         rng = random.Random(f"{self.seed}-{self.tick_index()}")
         self.rng = rng
         month = w["date"]["month"]
+        run_live = bool(politics or finance)
         self._index_mods()
         self.acc = dict(
             gdp=collections.Counter(), cons_val=collections.Counter(), pop=collections.Counter(),
@@ -564,16 +608,23 @@ class Sim:
         if events:
             EV.step_events(self, rng)
             self._index_mods()
+        if run_live:
+            RT.step_infrastructure(self, rng, invest=bool(politics and finance))
+        else:
+            w["migration_flows"] = []
         self.produce(month, rng)
         self.trade(rng)
         self.consume(month, rng)
         self.update_prices()
         if finance:
             PO.step_finance(self, rng)
+            self._step_party_income()
         self.update_population(month, rng)
+        if run_live and self.cfg("migration_enabled", True):
+            self.step_migration(rng)
         if politics:
             PO.step_politics(self, rng)
-        self.record_history()
+        self.record_history(chronicle=run_live)
         if advance:
             d = w["date"]
             d["month"] += 1
@@ -628,7 +679,12 @@ class Sim:
                     * mm("market", mid, "prod_all")
                 agri, cold = self._season_for(month, bid)
                 b["_base"] = base
-                b["_craft_f"] = cs * ((tot / max(b["pop0"], 1.0)) ** 0.7) * base * math.sqrt(max(b["pop0"], 1000.0) / 20000.0)
+                blds = set(b.get("buildings") or ())
+                craft_f = cs * ((tot / max(b["pop0"], 1.0)) ** 0.7) * base * math.sqrt(max(b["pop0"], 1000.0) / 20000.0)
+                if "manufactory" in blds:
+                    craft_f *= 1.22
+                b["_craft_f"] = craft_f
+                shipyard_k = 1.25 if "shipyard" in blds else 1.0
                 outv = 0.0
                 bsid = b["state"]
                 agri_mult = agri * mm("state", bsid, "prod_agri") * mm("burg", bid, "prod_agri")
@@ -636,6 +692,8 @@ class Sim:
                     k = base
                     if g in agri_goods:
                         k *= agri_mult
+                    if shipyard_k > 1.0 and (g in (11, 37) or "aquatic" in goods[g]["tags"]):
+                        k *= shipyard_k
                     if has_prod_g:
                         k *= mm("burg", bid, f"prod_g{g}") * mm("state", bsid, f"prod_g{g}")
                     q = u * k
@@ -651,12 +709,18 @@ class Sim:
             rcost_cache = {}
             for _, bid, sl in slots:
                 b = self.burgs[bid]
-                cap = sl["units"] * b["_craft_f"]
-                if cap <= 0:
-                    continue
+                blds = set(b.get("buildings") or ())
                 g = sl["good"]
                 gd = goods.get(g)
                 if gd is None:
+                    continue
+                b_mult = 1.0
+                if "shipyard" in blds and g in (52, 53):
+                    b_mult *= 1.25
+                if "mage_tower" in blds and g in (49, 50, 51, 25):
+                    b_mult *= 1.20
+                cap = sl["units"] * b["_craft_f"] * b_mult
+                if cap <= 0:
                     continue
                 gp = price.get(g, good_val[g])
                 recipes = gd.get("recipes") or []
@@ -742,22 +806,44 @@ class Sim:
             if ei in self.route_edges:
                 tmult *= caravan_share
             tariff = 0.0
+            is_smuggling = False
             if sa != sb:
                 f = self.trade_friction(sa, sb)
                 if f is None:
-                    tmult *= 0.04                      # контрабанда під час війни/ембарго
-                    tariff = 0.3
+                    if bool(self.cfg("smuggling_enabled", True)):
+                        is_smuggling = True
+                        ca_b = self.burgs.get(ma.get("center"), {})
+                        cb_b = self.burgs.get(mb.get("center"), {})
+                        bm_a = "black_market" in (ca_b.get("buildings") or ())
+                        bm_b = "black_market" in (cb_b.get("buildings") or ())
+                        tr_a = "smuggling" in (self.states.get(sa, {}).get("ruler", {}).get("traits") or ())
+                        tr_b = "smuggling" in (self.states.get(sb, {}).get("ruler", {}).get("traits") or ())
+                        smug_k = 0.22 + (0.14 if bm_a else 0.0) + (0.14 if bm_b else 0.0) + (0.10 if (tr_a or tr_b) else 0.0)
+                        tmult *= smug_k
+                        tariff = 0.0
+                    else:
+                        tmult = 0.0
                 else:
                     tariff = f
+                    if self.has_trade_pact(sa, sb):
+                        tariff *= 0.50
+                        tmult *= 1.20
             # runtime-модифікатори торгівлі від politics/events (відсутні = 1.0)
             tmult *= self.state_mult(sa, "trade_mod", 1.0) * self.state_mult(sb, "trade_mod", 1.0)
             ekind = e.get("kind") or ("sea" if e.get("sea") else "trail")
-            cap_k = 1.20 if ekind == "road" else (0.45 if ekind == "prospective" else 1.0)
+            cond_k = 0.35 + 0.65 * clamp(_finite(e.get("condition"), 100.0) / 100.0, 0.0, 1.0)
+            base_cap_k = 1.75 if ekind == "highway" else (1.35 if ekind == "road" else (0.45 if ekind == "prospective" else 1.0))
+            if e["sea"]:
+                ca_b = self.burgs.get(ma.get("center"), {})
+                cb_b = self.burgs.get(mb.get("center"), {})
+                if "shipyard" in (ca_b.get("buildings") or ()) or "shipyard" in (cb_b.get("buildings") or ()):
+                    base_cap_k *= 1.18
+            cap_k = base_cap_k * cond_k
             tmult *= cap_k
             moved_edge = 0.0
             if tmult > 0.001:
                 seaf = 0.45 if e["sea"] else 1.0
-                cost_k = 0.78 if ekind == "road" else (1.40 if ekind == "prospective" else 1.0)
+                cost_k = 0.62 if ekind == "highway" else (0.78 if ekind == "road" else (1.40 if ekind == "prospective" else 1.0))
                 dist = max(0.0, _finite(e.get("dist"), 0.0))
                 dist_rate = rate * (dist / 100.0) * seaf * cost_k
                 food_loss = clamp(0.01 + 0.02 * (dist / 300.0), 0.0, 0.25)
@@ -772,7 +858,7 @@ class Sim:
                 acc_imp = self.acc["import_val"]
                 acc_edge = self.acc["trade_edge"]
                 for src, dst, ms, md, sd in ((e["a"], e["b"], ma, mb, sb), (e["b"], e["a"], mb, ma, sa)):
-                    eff_tariff = clamp(tariff * self.state_mult(sd, "tariff_mod", 1.0), 0.0, 0.6)
+                    eff_tariff = 0.0 if is_smuggling else clamp(tariff * self.state_mult(sd, "tariff_mod", 1.0), 0.0, 0.6)
                     one_minus_t = 1.0 - eff_tariff
                     budget_rem = (max(50.0, float(ms.get("capital", 0.0)) * budget_factor) - spent_map[src]) if capital_on else 1e18
                     if capital_on and budget_rem <= 0.05:
@@ -820,7 +906,10 @@ class Sim:
                         imp_dst.add(g)
                         spent_map[src] += val
                         budget_rem -= val
-                        acc_tariff[sd] += qty * pd * eff_tariff * 0.6
+                        if not is_smuggling:
+                            acc_tariff[sd] += qty * pd * eff_tariff * 0.6
+                        else:
+                            md["shadow_share"] = _finite(md.get("shadow_share"), 0.0) + prof * 0.25
                         acc_tval[sd] += val
                         acc_exp[src_sid] += val
                         acc_imp[sd] += val
@@ -833,6 +922,8 @@ class Sim:
                         if capital_on and budget_rem <= 0.05:
                             break
             e["flow"] = round(0.7 * _finite(e.get("flow"), 0.0) + 0.3 * moved_edge, 2)
+            smug_now = moved_edge if is_smuggling else 0.0
+            e["smuggling_flow"] = round(0.7 * _finite(e.get("smuggling_flow"), 0.0) + 0.3 * smug_now, 2)
 
     # ------------------------------------------------------------------ каравани
     def _caravan_hazard(self, ei, sea):
@@ -850,6 +941,8 @@ class Sim:
         loss = 0.01 + (0.02 if "food" in tags else 0.0) * (dist / 300.0)
         if sea:
             loss += 0.015
+        if e.get("kind") == "highway":
+            loss *= 0.75
         return clamp(loss * self._caravan_hazard(ei, sea), 0.0, 0.8)
 
     def _drop_caravan(self, caravan):
@@ -1048,14 +1141,43 @@ class Sim:
                 ))
                 break
 
+    def has_embargo(self, a, b):
+        if a == b:
+            return False
+        emb = getattr(self, "_embargo_pairs", None)
+        if emb is None:
+            self._index_pacts()
+            emb = self._embargo_pairs
+        return (min(a, b), max(a, b)) in emb
+
+    def has_trade_pact(self, a, b):
+        if a == b:
+            return False
+        trd = getattr(self, "_trade_pact_pairs", None)
+        if trd is None:
+            self._index_pacts()
+            trd = self._trade_pact_pairs
+        return (min(a, b), max(a, b)) in trd
+
+    def has_alliance(self, a, b):
+        if a == b:
+            return False
+        ally = getattr(self, "_alliance_pairs", None)
+        if ally is None:
+            self._index_pacts()
+            ally = self._alliance_pairs
+        return (min(a, b), max(a, b)) in ally
+
     def trade_friction(self, a, b):
         """Мито між державами або None, якщо торгівля заборонена (війна/ембарго)."""
         if self.at_war(a, b):
             return None
-        if self.mm("pair", (min(a, b), max(a, b)), "embargo") < 0.5:
+        if self.has_embargo(a, b) or self.mm("pair", (min(a, b), max(a, b)), "embargo") < 0.5:
             return None
         sc = self.w["relations"].get(min(a, b), {}).get(max(a, b), 0)
         base = 0.04 if sc >= 70 else 0.07 if sc >= 40 else 0.10 if sc >= -10 else 0.16 if sc >= -35 else 0.24
+        if self.has_trade_pact(a, b):
+            base *= 0.50
         return base
 
     def at_war(self, a, b):
@@ -1100,6 +1222,8 @@ class Sim:
                 b = self.burgs[bid]
                 sid = b["state"]
                 st = self.states[sid]
+                blds = set(b.get("buildings") or ())
+                sales_tax_k = 0.88 if "black_market" in blds else 1.0
                 tot = b["pop"] + b["rural"]
                 k = tot / 1000.0
                 urb = b["pop"] / max(tot, 1.0)
@@ -1137,7 +1261,9 @@ class Sim:
                             got += take_cover
                             val = qty * price.get(g, self.goods[g]["value"])
                             self.acc["cons_val"][sid] += val
-                            self.acc["sales"][sid] += val * st["sales_tax"]
+                            self.acc["sales"][sid] += val * st["sales_tax"] * sales_tax_k
+                            if sales_tax_k < 1.0:
+                                m["shadow_share"] = _finite(m.get("shadow_share"), 0.0) + val * st["sales_tax"] * (1.0 - sales_tax_k)
                     if remaining > 1e-9 and lst:
                         spread = remaining / len(lst)
                         for _c, g, cv in lst:
@@ -1202,46 +1328,154 @@ class Sim:
                 old = price.get(g, base)
                 price[g] = old + 0.35 * (newp - old)
 
-    # ------------------------------------------------------------------ населення
+    # ------------------------------------------------------------------ населення та біженці
     def update_population(self, month, rng):
         cfg = self.w["config"]
         carry = max(1.01, float(self.cfg("carry_cap", 1.65)))
         for bid, b in self.burgs.items():
             sid = b["state"]
             st = self.states[sid]
+            blds = set(b.get("buildings") or ())
             sat = b.get("sat", {})
-            fs = sat.get("food", 1.0)
+            raw_fs = sat.get("food", 1.0)
+            fs = min(1.5, raw_fs * 1.15) if "granary" in blds else raw_fs
             us = sat.get("utilities", 1.0)
             agri, cold = self._season_for(month, bid)
             tot = b["pop"] + b["rural"]
             ratio = tot / max(b["pop0"], 1.0)
             if ratio <= 1.0:
-                # Компенсаційне відновлення після епідемій та воєн за наявності їжі
                 growth_factor = 1.0 + clamp(1.0 - ratio, 0.0, 0.75) * 0.85 * max(0.0, fs - 0.5)
-                # мінімальний підйом для зруйнованих міст (не діє при ratio >= 1, тобто не веде до перевищення капу)
                 recovery = 1.0 + 0.02 * clamp(1.0 - ratio, 0.0, 1.0) * clamp((fs - 0.4) / 0.6, 0.0, 1.0)
                 growth_factor = max(growth_factor, recovery)
             else:
-                # Плавне сповільнення приросту; на carry_cap*pop0 приріст стає рівним нулю
                 growth_factor = clamp(1.0 - (ratio - 1.0) / max(carry - 1.0, 0.01), 0.0, 1.0)
             birth = cfg["birth"] * (0.5 + 0.5 * fs) * growth_factor \
                 * self.mm("state", sid, "pop_growth") * self.mm("burg", bid, "pop_growth")
             mort_add = min(0.015, self.ma("burg", bid, "mort") + self.ma("state", sid, "mort") + self.ma("market", b["market"], "mort"))
-            death = cfg["death"] + max(0.0, 1 - fs) ** 1.2 * 0.02 + max(0.0, 1 - us) * cold * 0.004 + mort_add
+            if "hospital" in blds:
+                mort_add *= 0.65
+            famine_k = 0.65 if "granary" in blds else 1.0
+            death = cfg["death"] + (max(0.0, 1 - fs) ** 1.2 * 0.02 * famine_k) + max(0.0, 1 - us) * cold * 0.004 + mort_add
             net = birth - death
             b["pop"] *= (1 + net)
             b["rural"] *= (1 + net * 0.98)
-            # урбанізація при добрій їжі
             if fs > 0.97 and rng.random() < 0.3:
                 mv = b["rural"] * 0.0004
                 b["rural"] -= mv
                 b["pop"] += mv
             b["pop"] = max(b["pop"], 50.0)
             b["rural"] = max(b["rural"], 50.0)
-            # військові втрати/послабленя від мору тощо вже в mort
 
-    # ------------------------------------------------------------------ історія
-    def record_history(self):
+    def step_migration(self, rng=None):
+        """Потоки біженців уздовж торгових шляхів із зони облог/голоду до мирних міст."""
+        rng = rng or self.rng
+        flows = []
+        if not self.markets or not self.edges:
+            self.w["migration_flows"] = flows
+            return flows
+        adj_mk = collections.defaultdict(list)
+        for e in self.edges:
+            if not isinstance(e, dict):
+                continue
+            a, b = e.get("a"), e.get("b")
+            if a in self.markets and b in self.markets:
+                adj_mk[a].append(b)
+                adj_mk[b].append(a)
+        for mid, m in self.markets.items():
+            src_bid = m.get("center")
+            sb = self.burgs.get(src_bid)
+            if not sb:
+                continue
+            sid = sb.get("state")
+            st = self.states.get(sid)
+            if not st:
+                continue
+            pr = self.provinces.get(sb.get("province"))
+            sieged = bool(pr and (_finite(pr.get("siege"), 0.0) > 0.0 or pr.get("occupied_by")))
+            occ = bool(sb.get("occupied_by"))
+            starving = _finite(st.get("food_sat"), 1.0) < 0.72
+            if not (sieged or occ or starving):
+                continue
+            reason = "облога/окупація" if (sieged or occ) else "голод"
+            rate = 0.015 if (sieged or occ) else 0.008
+            tot_pop = _finite(sb.get("pop"), 0.0) + _finite(sb.get("rural"), 0.0)
+            if tot_pop < 400.0:
+                continue
+            safe_nbrs = []
+            for nmid in adj_mk.get(mid, ()):
+                nb_id = self.markets[nmid].get("center")
+                nb = self.burgs.get(nb_id)
+                if not nb or nb_id == src_bid:
+                    continue
+                nst = self.states.get(nb.get("state"))
+                npr = self.provinces.get(nb.get("province"))
+                if not nst or nb.get("occupied_by") or (npr and (npr.get("occupied_by") or _finite(npr.get("siege"), 0.0) > 0.0)):
+                    continue
+                if _finite(nst.get("food_sat"), 1.0) >= 0.85:
+                    safe_nbrs.append((nmid, nb))
+            if not safe_nbrs:
+                continue
+            dst_mid, db = max(safe_nbrs, key=lambda pair: (_finite(self.states[pair[1]["state"]].get("food_sat"), 1.0), -_finite(pair[1].get("pop"), 0.0)))
+            moved = min(tot_pop * rate, max(20.0, tot_pop * 0.02))
+            if moved < 10.0:
+                continue
+            urb_share = _finite(sb.get("pop"), 0.0) / max(tot_pop, 1.0)
+            sb["pop"] = max(50.0, _finite(sb.get("pop"), 50.0) - moved * urb_share)
+            sb["rural"] = max(50.0, _finite(sb.get("rural"), 50.0) - moved * (1.0 - urb_share))
+            dst_before = max(1.0, _finite(db.get("pop"), 0.0) + _finite(db.get("rural"), 0.0))
+            db["pop"] = _finite(db.get("pop"), 50.0) + moved * 0.6
+            db["rural"] = _finite(db.get("rural"), 50.0) + moved * 0.4
+            if moved / dst_before > 0.03:
+                dst_sid = db["state"]
+                self.states[dst_sid]["stability"] = clamp(self.states[dst_sid]["stability"] - 1.0, 0.0, 100.0)
+            flows.append(dict(
+                from_burg=src_bid, to_burg=db["id"],
+                from_market=mid, to_market=dst_mid,
+                from_uk=sb.get("uk", str(src_bid)), to_uk=db.get("uk", str(db["id"])),
+                people=round(moved), reason=reason,
+            ))
+        self.w["migration_flows"] = flows[-40:]
+        if flows:
+            top = max(flows, key=lambda x: x["people"])
+            self.log("migration", f"Біженці ({top['reason']}): ~{top['people']} жителів рушили з {top['from_uk']} до {top['to_uk']}.", sev=1)
+        return flows
+
+    def _step_party_income(self):
+        """Пасивний дохід від активів D&D-партії гравців на карті світу."""
+        party = self.w.get("party")
+        if not isinstance(party, dict):
+            return
+        assets = party.get("assets") or []
+        if not assets:
+            return
+        total_inc = 0.0
+        for a in assets:
+            if not isinstance(a, dict):
+                continue
+            base_inc = _finite(a.get("income_zm"), 0.0)
+            bid = a.get("burg_id")
+            b = self.burgs.get(bid)
+            mult = 1.0
+            if b:
+                st = self.states.get(b.get("state"))
+                if b.get("occupied_by"):
+                    mult = 0.25
+                elif st:
+                    mult = clamp(0.6 + 0.5 * (_finite(st.get("stability"), 60.0) / 100.0), 0.4, 1.3)
+            total_inc += base_inc * mult
+        if total_inc > 0:
+            party["gold_zm"] = round(_finite(party.get("gold_zm"), 0.0) + total_inc, 2)
+            # Бонус репутації від власної таверни
+            for a in assets:
+                if isinstance(a, dict) and a.get("kind") == "tavern" and (self.w.get("date") or {}).get("month") == 1:
+                    b = self.burgs.get(a.get("burg_id"))
+                    if b:
+                        rep_st = party.setdefault("reputation", {}).setdefault("states", {})
+                        sk = str(b["state"])
+                        rep_st[sk] = int(clamp(_finite(rep_st.get(sk), 0) + 2, -100, 100))
+
+    # ------------------------------------------------------------------ історія та літопис епох
+    def record_history(self, chronicle=True):
         w = self.w
         h = w["history"]
         t = self.tick_index()
@@ -1253,7 +1487,6 @@ class Sim:
             st["food_sat"] = round(0.5 * st.get("food_sat", 1.0) + 0.5 * fs, 4)
             ls = got.get("luxury", 0) / req["luxury"] if req.get("luxury") else 1.0
             st["lux_sat"] = round(0.5 * st.get("lux_sat", 1.0) + 0.5 * ls, 4)
-            # сирий ВВП може бути від'ємним (збиткове ремесло); для історії/відображення показуємо 0
             st["gdp"] = round(max(0.0, self.acc["gdp"].get(sid, 0.0)), 2)
             st["pop"] = round(self.acc["pop"].get(sid, 0.0))
             row[sid] = [st["gdp"], st["pop"], round(st["treasury"], 1), round(st["stability"], 1),
@@ -1272,6 +1505,26 @@ class Sim:
                            round(ui, 4), round(ci, 4), round(li, 4), round(mi, 4)])
         if len(h["world"]) > 1200:
             del h["world"][:len(h["world"]) - 1200]
+        if chronicle:
+            d = w["date"]
+            nj = w.get("_new_journal") or []
+            important = [r for r in nj if r.get("y") == d["year"] and r.get("m") == d["month"]
+                         and (r.get("sev", 1) >= 2 or r.get("kind") in ("war", "infra", "diplomacy", "politics", "party", "crusade"))]
+            if d["month"] == 1 or important:
+                ch = w.setdefault("chronicle", [])
+                prov_owners = {str(pid): pr.get("occupied_by") or pr.get("state") for pid, pr in self.provinces.items()}
+                headline = important[-1]["text"] if important else f"Щорічний зріз світу ({date_str(w)})"
+                kind = important[-1].get("kind", "year") if important else "year"
+                ch.append(dict(
+                    tick=t, y=d["year"], m=d["month"],
+                    kind=kind, text=headline,
+                    events=[r["text"] for r in important[-4:]],
+                    prov_owners=prov_owners,
+                    war_count=len(w.get("wars", [])),
+                    pop=round(tot_pop), gdp=round(tot_gdp, 1),
+                ))
+                if len(ch) > 240:
+                    del ch[:len(ch) - 240]
 
     def price_index(self, cat, state=None):
         """Середня ціна кошика категорії відносно базової, зважена за попитом і пропозицією."""

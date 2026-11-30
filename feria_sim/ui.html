@@ -5,97 +5,233 @@
 <title>Ферія — Симуляція економіки та подій</title>
 <style>
   :root {
-    --ink: #070c13; --ink-2: #0c141e; --ink-3: #111c28;
-    --parchment: #DCD2B8; --verdigris: #2A6359; --oxblood: #6E2833;
-    --brass: #A88855; --slate: #6A7B95;
+    --ink: #060a10; --ink-2: #0b121c; --ink-3: #101a27; --ink-4: #162334;
+    --parchment: #e7dec8; --parchment-dim: #bdb299; --verdigris: #2b6e62; --verdigris-bright: #3a8b7c;
+    --oxblood: #7c2d39; --brass: #c59b57; --brass-bright: #dfb66f; --brass-dim: rgba(197, 155, 87, 0.28);
+    --slate: #8192a8;
     --bg: var(--ink); --panel: var(--ink-2); --card: var(--ink-3);
-    --border: rgba(220,210,184,0.15); --rule: rgba(220,210,184,0.11);
+    --border: rgba(231,222,200,0.16); --rule: rgba(231,222,200,0.11);
     --text: var(--parchment); --muted: var(--slate);
-    --accent: var(--brass); --accent2: #82A69C;
-    --good: #639673; --ok: #639673; --bad: #C26067; --warn: var(--brass); --warn-soft: #93A279;
+    --accent: var(--brass); --accent2: #8bb4a8;
+    --good: #68a37b; --ok: #68a37b; --bad: #d4656d; --warn: var(--brass-bright); --warn-soft: #9fb082;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(197,155,87,0.34) rgba(6,10,16,0.65); }
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: rgba(6,10,16,0.65); }
+  ::-webkit-scrollbar-thumb { background: rgba(197,155,87,0.32); border-radius: 4px; border: 1px solid rgba(6,10,16,0.4); }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(197,155,87,0.55); }
   :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
-  body { margin: 0; font: 14px/1.5 var(--sans); background: var(--bg); color: var(--text); }
-  h1, h2, h3, h4, .brand { font-family: var(--serif); font-weight: 600; letter-spacing: 0; }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 0; padding: 10px 18px; background: var(--ink); border-bottom: 1px solid var(--rule); position: sticky; top: 0; z-index: 20; }
-  .brand { font-size: 22px; color: var(--parchment); margin-right: 20px; white-space: nowrap; }
-  .brand::first-letter { color: var(--brass); }
-  .pill { border-right: 1px solid var(--rule); padding: 2px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .pill:first-of-type { border-left: 1px solid var(--rule); }
+  body {
+    margin: 0; font: 14px/1.5 var(--sans); color: var(--text);
+    background: radial-gradient(ellipse 90% 42% at 50% 0%, rgba(197,155,87,0.065), transparent 68%), var(--bg);
+  }
+  h1, h2, h3, h4, .brand { font-family: var(--serif); font-weight: 600; letter-spacing: 0.01em; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; padding: 10px 20px;
+    background: rgba(6,10,16,0.94); backdrop-filter: blur(8px);
+    border-bottom: 1px solid rgba(197,155,87,0.22); position: sticky; top: 0; z-index: 20;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.45);
+  }
+  .brand { font-size: 21px; color: var(--parchment); margin-right: 18px; white-space: nowrap; letter-spacing: 0.03em; }
+  .brand::first-letter { color: var(--brass-bright); }
+  header .pill { border-right: 1px solid var(--rule); padding: 2px 13px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  header .pill:first-of-type { border-left: 1px solid var(--rule); }
   .pill b { color: var(--parchment); font-weight: 600; }
-  .controls { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  button, select, input, textarea { background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 2px; padding: 6px 10px; font: inherit; }
-  textarea { background: rgba(0,0,0,0.28); }
-  button { cursor: pointer; transition: border-color .15s, background-color .15s; }
-  button:hover { border-color: var(--brass); color: var(--parchment); }
-  button.primary { background: var(--verdigris); border-color: var(--verdigris); color: var(--parchment); }
-  button.primary:hover { background: #357C6E; }
-  button.danger { border-color: var(--oxblood); color: #D99A9E; }
-  button.danger:hover { background: rgba(122,46,59,0.35); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  nav { display: flex; gap: 0; padding: 0 18px; background: var(--ink); border-bottom: 1px solid var(--rule); overflow-x: auto; }
-  nav button { border-radius: 0; border: none; border-bottom: 2px solid transparent; padding: 9px 15px; background: transparent; color: var(--muted); white-space: nowrap; }
-  nav button.active { color: var(--parchment); border-bottom-color: var(--brass); font-weight: 600; }
-  main { padding: 18px; max-width: 1600px; margin: 0 auto; }
+  .grid .pill {
+    border: 1px solid var(--rule); border-left: 2px solid var(--brass); border-radius: 3px;
+    background: rgba(6,10,16,0.52); padding: 7px 11px; font-size: 12.5px; color: var(--muted);
+    font-variant-numeric: tabular-nums; line-height: 1.45;
+  }
+  .controls { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .ctrl-group { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; padding-left: 10px; border-left: 1px solid var(--rule); }
+  .ctrl-group:first-child { border-left: none; padding-left: 0; }
+  button, select, input, textarea {
+    background: rgba(6,10,16,0.68); color: var(--text); border: 1px solid var(--border);
+    border-radius: 3px; padding: 6px 10px; font: inherit; transition: border-color .15s, background-color .15s, color .15s;
+  }
+  select option { background: var(--ink-2); color: var(--parchment); }
+  input::placeholder, textarea::placeholder { color: rgba(129,146,168,0.68); }
+  button { background: rgba(16,26,39,0.72); cursor: pointer; font-size: 12.5px; white-space: nowrap; flex-shrink: 0; }
+  .action-bar button { white-space: normal; text-align: left; }
+  button:hover { border-color: var(--brass); background: rgba(22,35,52,0.92); color: #fff8ea; }
+  button.primary {
+    background: linear-gradient(180deg, #358274 0%, #255d52 100%);
+    border-color: #3f9383; color: #f4eedf; font-weight: 500;
+  }
+  button.primary:hover { background: linear-gradient(180deg, #3d9484 0%, #2b6e62 100%); border-color: var(--brass); }
+  button.danger { background: rgba(124,45,57,0.22); border-color: var(--oxblood); color: #e6a3a8; }
+  button.danger:hover { background: rgba(124,45,57,0.45); border-color: var(--bad); }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  nav {
+    display: flex; gap: 2px; padding: 0 20px; background: rgba(10,17,26,0.96);
+    border-bottom: 1px solid var(--rule); overflow-x: auto;
+  }
+  nav button {
+    border-radius: 0; border: none; border-bottom: 2px solid transparent;
+    padding: 10px 15px; background: transparent; color: var(--muted); white-space: nowrap; font-size: 13px;
+  }
+  nav button:hover { background: rgba(197,155,87,0.06); color: var(--parchment); }
+  nav button.active {
+    color: var(--parchment); border-bottom-color: var(--brass-bright); font-weight: 600;
+    background: linear-gradient(180deg, transparent 0%, rgba(197,155,87,0.09) 100%);
+  }
+  main { padding: 18px 20px 28px; max-width: 1640px; margin: 0 auto; }
   .tab { display: none; }
   .tab.active { display: block; }
   .grid { display: grid; gap: 16px; }
-  .g2 { grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); }
+  .g2 { grid-template-columns: minmax(0, 1.75fr) minmax(320px, 1fr); }
+  .g2-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+  .g2-dnd { grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); }
   .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 2px; padding: 14px 16px; min-width: 0; }
-  .card h3, .ledger-title { margin: 0 0 10px; font-size: 17px; color: var(--parchment); display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .card h3 { border-bottom: 1px solid var(--rule); padding-bottom: 8px; }
+  .card {
+    background: linear-gradient(180deg, rgba(20,32,48,0.52) 0%, rgba(11,18,28,0.96) 100%);
+    border: 1px solid rgba(231,222,200,0.12); border-top-color: rgba(197,155,87,0.22);
+    border-radius: 4px; padding: 15px 17px; min-width: 0;
+    box-shadow: 0 12px 30px -16px rgba(0,0,0,0.72), inset 0 1px 0 rgba(231,222,200,0.05);
+  }
+  .card.featured {
+    border-color: rgba(197,155,87,0.34);
+    background: linear-gradient(180deg, rgba(26,40,58,0.62) 0%, rgba(11,18,28,0.97) 100%);
+  }
+  .card h3, .ledger-title {
+    margin: 0 0 11px; font-size: 16.5px; color: var(--parchment);
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  }
+  .card h3 { border-bottom: 1px solid var(--brass-dim); padding-bottom: 8px; }
+  .subpanel {
+    background: rgba(6,10,16,0.44); border: 1px solid var(--rule); border-radius: 3px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .subpanel-title {
+    font-family: var(--serif); font-size: 13px; font-weight: 600; color: var(--brass);
+    border-bottom: 1px solid var(--rule); padding-bottom: 4px; margin-bottom: 2px;
+  }
   .ledger { border-top: 1px solid var(--rule); padding-top: 12px; margin-top: 14px; }
   .ledger:first-child { border-top: none; padding-top: 0; margin-top: 0; }
-  .ledger-title { font-size: 15px; color: var(--brass); border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
-  .ledger-note { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 4px 0 10px; }
+  .ledger-title { font-size: 14.5px; color: var(--brass-bright); border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
+  .ledger-note { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 4px 0 10px; }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 5px 7px; border-bottom: 1px solid var(--rule); }
-  th { color: var(--muted); font-weight: 500; background: var(--panel); cursor: pointer; }
-  tr:hover td { background: rgba(176,141,87,0.06); }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); }
+  thead th {
+    position: sticky; top: 0; z-index: 2; background: #0d1623; color: var(--muted);
+    font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    box-shadow: inset 0 -1px 0 var(--brass-dim); cursor: pointer;
+  }
+  tbody tr:hover td { background: rgba(197,155,87,0.075); }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .scroll { max-height: 460px; overflow: auto; }
-  .tag { display: inline-block; padding: 1px 6px; border: 1px solid var(--border); border-radius: 1px; font-size: 11px; margin-right: 4px; color: var(--muted); }
-  .tag.good { color: var(--good); border-color: var(--good); }
-  .tag.ok { color: var(--ok); border-color: var(--ok); }
-  .tag.bad { color: var(--bad); border-color: var(--bad); }
-  .tag.warn { color: var(--warn); border-color: var(--warn); }
+  .tag { display: inline-block; padding: 1px 6px; border: 1px solid var(--border); background: rgba(6,10,16,0.45); border-radius: 2px; font-size: 11px; margin-right: 4px; color: var(--parchment-dim); }
+  .tag.good { color: var(--good); border-color: rgba(104,163,123,0.55); background: rgba(43,110,98,0.16); }
+  .tag.ok { color: var(--ok); border-color: rgba(104,163,123,0.55); background: rgba(43,110,98,0.16); }
+  .tag.bad { color: var(--bad); border-color: rgba(212,101,109,0.55); background: rgba(124,45,57,0.22); }
+  .tag.warn { color: var(--warn); border-color: rgba(197,155,87,0.55); background: rgba(197,155,87,0.14); }
   .tag.warn-soft { color: var(--warn-soft); border-color: var(--warn-soft); }
-  .map-wrap { position: relative; background: #050a11; border: 1px solid var(--border); border-radius: 2px; overflow: hidden; height: clamp(500px, 68vh, 820px); }
+  .map-wrap {
+    position: relative; background: #04080f; border: 1px solid rgba(197,155,87,0.28); border-radius: 3px;
+    overflow: hidden; height: clamp(500px, 68vh, 820px);
+    box-shadow: inset 0 0 40px rgba(0,0,0,0.65);
+  }
   canvas#map { width: 100%; height: 100%; display: block; cursor: grab; }
   canvas#map:active { cursor: grabbing; }
-  .map-legend { position: absolute; left: 12px; bottom: 12px; background: rgba(7,12,19,0.94); border: 1px solid var(--rule); border-left: 2px solid var(--brass); padding: 7px 11px; font-size: 12px; display: flex; gap: 12px; flex-wrap: wrap; max-width: calc(100% - 24px); }
-  .map-tip { position: absolute; pointer-events: none; background: rgba(7,12,19,0.97); border: 1px solid var(--brass); border-radius: 2px; padding: 7px 10px; font-size: 12px; display: none; z-index: 5; max-width: min(270px, calc(100% - 24px)); overflow-wrap: anywhere; }
+  .map-legend {
+    position: absolute; left: 12px; bottom: 12px;
+    background: rgba(6,10,16,0.92); backdrop-filter: blur(6px);
+    border: 1px solid var(--rule); border-left: 2px solid var(--brass); border-radius: 3px;
+    padding: 7px 12px; font-size: 12px; display: flex; gap: 12px; flex-wrap: wrap; max-width: calc(100% - 24px);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+  }
+  .map-tip {
+    position: absolute; pointer-events: none; background: rgba(6,10,16,0.96); backdrop-filter: blur(6px);
+    border: 1px solid var(--brass); border-radius: 3px; padding: 8px 11px; font-size: 12px;
+    display: none; z-index: 5; max-width: min(280px, calc(100% - 24px)); overflow-wrap: anywhere;
+    box-shadow: 0 10px 26px rgba(0,0,0,0.65);
+  }
   .map-mode-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-weight: 400; font-size: 12px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
   .muted { color: var(--muted); }
   .chart-box { width: 100%; height: 160px; }
-  .toast { position: fixed; right: 18px; bottom: 18px; background: var(--ink); border: 1px solid var(--brass); border-radius: 2px; padding: 10px 14px; z-index: 50; display: none; max-width: 420px; }
-  a.link { color: var(--accent2); cursor: pointer; text-decoration: none; border-bottom: 1px dotted currentColor; }
-  a.link:hover { color: var(--parchment); }
-  .modal-bg { position: fixed; inset: 0; background: rgba(3,5,8,0.86); display: none; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; background: rgba(8,14,22,0.97);
+    border: 1px solid var(--brass); border-left: 3px solid var(--verdigris-bright); border-radius: 3px;
+    padding: 10px 15px; z-index: 50; display: none; max-width: 440px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.65);
+  }
+  a.link { color: var(--accent2); cursor: pointer; text-decoration: none; border-bottom: 1px dotted rgba(139,180,168,0.55); }
+  a.link:hover { color: #fff6e0; border-bottom-color: var(--brass); }
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(3,5,9,0.82); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; z-index: 60; padding: 16px;
+  }
   .modal-bg.open { display: flex; }
-  .modal { background: var(--ink); border: 1px solid var(--brass); border-radius: 2px; max-width: 580px; width: 100%; padding: 20px; box-shadow: 0 18px 60px rgba(0,0,0,0.55); }
-  .dropzone { border: 1px dashed var(--border); padding: 22px; text-align: center; cursor: pointer; margin: 10px 0; transition: border-color .15s; background: var(--panel); }
+  .modal {
+    background: linear-gradient(180deg, #0d1622 0%, #070c14 100%);
+    border: 1px solid var(--brass); border-radius: 4px; max-width: 600px; width: 100%; padding: 20px 22px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.75);
+  }
+  .modal-head {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--rule);
+  }
+  .modal-head h3 { margin: 0; color: var(--brass-bright); font-size: 18px; }
+  .dropzone { border: 1px dashed var(--brass-dim); border-radius: 4px; padding: 22px; text-align: center; cursor: pointer; margin: 10px 0; transition: border-color .15s, background-color .15s; background: rgba(6,10,16,0.55); }
   .dropzone:hover, .dropzone.drag { border-color: var(--brass); background: var(--ink-3); }
   .field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 8px 18px; }
-  .field-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px minmax(0, 1fr); align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--rule); min-width: 0; }
-  .field-row label { font-size: 12.5px; color: var(--muted); min-width: 0; line-height: 1.25; overflow-wrap: anywhere; }
+  .field-row { display: grid; grid-template-columns: minmax(0, 1fr) 160px minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--rule); min-width: 0; }
+  .field-row label { font-size: 12.5px; color: var(--parchment-dim); min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
   .field-row input[type=number] { width: 100%; min-width: 0; padding: 4px 6px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .field-row input[type=range] { width: 100%; min-width: 0; accent-color: var(--verdigris); }
-  .field-row input[type=checkbox] { accent-color: var(--verdigris); }
+  .field-row input[type=range] { width: 100%; min-width: 0; accent-color: var(--verdigris-bright); }
+  .field-row input[type=checkbox], input[type=checkbox] { accent-color: var(--verdigris-bright); }
+  #chron-slider { accent-color: var(--brass); }
   .field-row.bool-row { grid-template-columns: 1fr auto auto; }
-  .chip { display: inline-block; padding: 2px 7px; border: 1px solid var(--rule); background: var(--card); font-size: 11px; color: var(--muted); }
-  .quest-card, .npc-card { border-top: 1px solid var(--rule); padding: 8px 0; }
-  .quest-card:first-child, .npc-card:first-child { border-top: none; }
+  .chip { display: inline-block; padding: 2px 7px; border: 1px solid var(--rule); border-radius: 2px; background: rgba(6,10,16,0.55); font-size: 11px; color: var(--parchment-dim); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(231,222,200,0.45); vertical-align: middle; margin-right: 4px; flex-shrink: 0; }
+  input[type=color] { padding: 2px; width: 38px; height: 32px; cursor: pointer; vertical-align: middle; }
+  .row > select, .row > input { min-width: 0; max-width: 100%; }
+  .row > label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--parchment-dim); }
+  .builder-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .builder-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .builder-actions { display: flex; gap: 4px; flex-wrap: nowrap; flex-shrink: 0; align-items: center; }
+  .guide-highlight { box-shadow: 0 0 0 2px var(--brass-bright), 0 0 26px rgba(223,182,111,0.36) !important; border-color: var(--brass-bright) !important; transition: box-shadow .25s ease; }
+  .guide-banner { margin-bottom: 14px; border-left: 3px solid var(--brass-bright); background: linear-gradient(135deg, rgba(35,54,74,0.68) 0%, rgba(11,18,28,0.96) 100%); }
+  .guide-steps-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .guide-step-pill { padding: 4px 9px; border-radius: 3px; border: 1px solid var(--rule); background: rgba(6,10,16,0.62); color: var(--parchment-dim); font-size: 12px; cursor: pointer; }
+  .guide-step-pill:hover { border-color: var(--brass); color: var(--parchment); }
+  .guide-step-pill.active { border-color: var(--brass-bright); background: rgba(197,155,87,0.22); color: #fff6e0; font-weight: 600; }
+  .guide-step-pill.done { border-color: rgba(104,163,123,0.55); color: var(--good); }
+  .guide-dock {
+    position: fixed; right: 18px; bottom: 18px; width: min(470px, calc(100vw - 28px)); z-index: 45;
+    background: linear-gradient(180deg, #132033 0%, #09111b 100%);
+    border: 1px solid var(--brass); border-top: 3px solid var(--brass-bright); border-radius: 5px;
+    padding: 13px 15px; box-shadow: 0 20px 50px rgba(0,0,0,0.78); display: none;
+  }
+  .guide-dock.paused { width: auto; max-width: calc(100vw - 28px); padding: 8px 12px; border-top-width: 2px; }
+  .guide-progress { height: 4px; background: rgba(231,222,200,0.12); border-radius: 2px; overflow: hidden; margin: 7px 0 9px; }
+  .guide-progress > div { height: 100%; background: linear-gradient(90deg, var(--verdigris-bright), var(--brass-bright)); transition: width .2s ease; }
+  .guide-tip-box { margin: 8px 0; padding: 7px 10px; border-left: 2px solid var(--verdigris-bright); background: rgba(43,110,98,0.14); border-radius: 2px; font-size: 12px; color: var(--parchment); }
+  .guide-section { padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--rule); border-left: 3px solid var(--brass); border-radius: 3px; background: rgba(6,10,16,0.5); }
+  .quest-card, .npc-card, .war-card, .scene-box {
+    background: rgba(6,10,16,0.45); border: 1px solid var(--rule); border-left: 2px solid var(--brass);
+    border-radius: 3px; padding: 9px 11px; margin-bottom: 8px;
+  }
+  .war-card { border-left-color: var(--oxblood); }
+  .edit-panel {
+    background: rgba(6,10,16,0.62); border: 1px solid var(--brass-dim); border-radius: 3px;
+    padding: 11px 12px; margin-bottom: 12px;
+  }
+  .road-row {
+    margin-bottom: 7px; padding: 7px 9px; background: rgba(6,10,16,0.42);
+    border: 1px solid var(--rule); border-radius: 3px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .j-row { padding: 5px 4px; border-bottom: 1px solid var(--rule); line-height: 1.4; }
+  .j-row:last-child { border-bottom: none; }
   .action-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .section-rule { height: 1px; background: var(--rule); margin: 14px 0; }
-  @media (max-width: 1100px) { .g2, .g3, .g4 { grid-template-columns: 1fr; } .map-wrap { height: min(64vh, 580px); } }
-  @media (max-width: 640px) { header { padding: 8px 10px; } .brand { font-size: 19px; margin-right: 8px; } .pill { padding: 2px 8px; } nav { padding: 0 8px; } main { padding: 10px; } .card { padding: 11px; min-width: 0; } .field-grid { grid-template-columns: minmax(0, 1fr); } .field-row, .field-row.bool-row { grid-template-columns: minmax(0, 1fr) 160px; } .field-row input[type=range] { grid-column: 1 / -1; } }
+  @media (max-width: 1100px) { .g2, .g2-even, .g2-dnd, .g3, .g4 { grid-template-columns: 1fr; } .map-wrap { height: min(64vh, 580px); } .ctrl-group { border-left: none; padding-left: 0; } }
+  @media (max-width: 640px) { header { padding: 8px 10px; } .brand { font-size: 19px; margin-right: 8px; } header .pill { padding: 2px 8px; } nav { padding: 0 8px; } main { padding: 10px; } .card { padding: 11px; min-width: 0; } .field-grid { grid-template-columns: minmax(0, 1fr); } .field-row, .field-row.bool-row { grid-template-columns: minmax(0, 1fr) 160px; } .field-row input[type=range] { grid-column: 1 / -1; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
 </style>
 </head>
@@ -108,13 +244,20 @@
   <span class="pill">Індекс їжі: <b id="h-food">—</b></span>
   <span class="pill">Війни: <b id="h-wars">—</b></span>
   <div class="controls">
-    <button class="primary" onclick="stepSim(1)">+1 міс</button>
-    <button onclick="stepSim(3)">+3 міс</button>
-    <button onclick="stepSim(12)">+1 рік</button>
-    <button id="btn-undo" onclick="undoStep()" disabled title="Скасувати останню дію">↩ Крок назад</button>
-    <button onclick="exportObsidian()">📓 В Obsidian</button>
-    <button onclick="openSlotsModal()">💾 Слоти</button>
-    <button onclick="openMapModal()">🗺 Завантажити карту</button>
+    <span class="ctrl-group">
+      <button class="primary" onclick="stepSim(1)">+1 міс</button>
+      <button onclick="stepSim(3)">+3 міс</button>
+      <button onclick="stepSim(12)">+1 рік</button>
+      <button id="btn-undo" onclick="undoStep()" disabled title="Скасувати останню дію">↩ Крок назад</button>
+    </span>
+    <span class="ctrl-group">
+      <button onclick="exportObsidian()">📓 В Obsidian</button>
+      <button onclick="syncObsidian()" title="Імпортувати ручні правки з Obsidian">⇄ З Obsidian</button>
+      <button onclick="exportFoundry()" title="Експорт JSON у Foundry VTT">🎲 Foundry</button>
+      <button onclick="openSlotsModal()">💾 Слоти</button>
+      <button onclick="openMapModal()">🗺 Завантажити карту</button>
+      <button id="btn-world-guide" onclick="toggleWorldGuide()" title="Інтерактивний покроковий гайд зі створення свого світу">📖 Гайд</button>
+    </span>
   </div>
 </header>
 
@@ -125,45 +268,107 @@
   <button data-tab="dnd" onclick="showTab('dnd', this)">🎲 D&D Стіл</button>
   <button data-tab="politics" onclick="showTab('politics', this)">Війни, Похід і Гільдії</button>
   <button data-tab="gm" onclick="showTab('gm', this)">Журнал і Керування (ГМ)</button>
+  <button data-tab="builder" onclick="showTab('builder', this)">🛠 Конструктор світу</button>
 </nav>
 
 <main>
   <!-- КАРТА Й ОГЛЯД -->
   <section id="tab-overview" class="tab active">
     <div class="grid g2">
-      <div class="card">
-        <h3>Карта кампанії <span id="map-econ-badge" class="tag"></span>
-          <span class="map-mode-bar">
-            <select id="map-mode" onchange="drawMap()" aria-label="Шар карти">
-              <option value="political">Політична</option>
-              <option value="provinces">Провінції</option>
-              <option value="food">Ціна їжі</option>
-              <option value="food_sat">Забезпечення міст</option>
-              <option value="loyalty">Лояльність намісників</option>
-              <option value="trade">Торгові потоки</option>
-              <option value="caravans">Каравани й магістралі</option>
-              <option value="geography">Географія й спецтовари</option>
-              <option value="scarcity">Дефіцит ринків</option>
-              <option value="stability">Стабільність</option>
-              <option value="wealth">Багатство</option>
-              <option value="war">Війни та лиха</option>
-            </select>
-            <label><input type="checkbox" id="chk-provs" onchange="drawMap()"> Провінції</label>
-            <label><input type="checkbox" id="chk-routes" checked onchange="drawMap()"> Шляхи</label>
-            <label><input type="checkbox" id="chk-labels" checked onchange="drawMap()"> Назви</label>
-            <button onclick="resetView()">Скинути зум</button>
-          </span>
-        </h3>
-        <div class="map-wrap">
-          <canvas id="map"></canvas>
-          <div id="map-tip" class="map-tip"></div>
-          <div class="map-legend" id="map-legend">
-            <span>★ Столиця</span>
-            <span>◆ Ринок</span>
-            <span>🌋 Вулкан</span>
-            <span style="color:var(--bad)">● Війна / Епідемія</span>
-            <span class="muted">Коліщатко — зум, клік — деталі</span>
+      <div class="grid" style="align-content:start">
+        <div class="card">
+          <h3><span>Карта кампанії <span id="map-econ-badge" class="tag"></span></span>
+            <span class="map-mode-bar">
+              <select id="map-mode" onchange="drawMap()" aria-label="Шар карти">
+                <option value="political">Політична</option>
+                <option value="provinces">Провінції</option>
+                <option value="food">Ціна їжі</option>
+                <option value="food_sat">Забезпечення міст</option>
+                <option value="loyalty">Лояльність намісників</option>
+                <option value="trade">Торгові потоки</option>
+                <option value="caravans">Каравани й магістралі</option>
+                <option value="geography">Географія й спецтовари</option>
+                <option value="scarcity">Дефіцит ринків</option>
+                <option value="stability">Стабільність</option>
+                <option value="wealth">Багатство</option>
+                <option value="war">Війни та лиха</option>
+              </select>
+              <label><input type="checkbox" id="chk-provs" onchange="drawMap()"> Провінції</label>
+              <label><input type="checkbox" id="chk-routes" checked onchange="drawMap()"> Шляхи</label>
+              <label><input type="checkbox" id="chk-party" checked onchange="drawMap()"> Партія</label>
+              <label><input type="checkbox" id="chk-labels" checked onchange="drawMap()"> Назви</label>
+              <button id="btn-map-edit" onclick="toggleMapEditor()">🛠 Редактор</button>
+              <button onclick="resetView()">Скинути зум</button>
+            </span>
+          </h3>
+          <div id="map-editor-bar" style="display:none;padding:6px 10px;margin-bottom:8px;border:1px solid var(--brass);border-radius:4px;background:rgba(24,28,36,0.92);font-size:12px">
+            <div class="row" style="margin:0;gap:6px;flex-wrap:wrap;align-items:center">
+              <b style="color:var(--brass)">Режим редактора:</b>
+              <select id="me-tool" onchange="setMapTool(this.value)">
+                <option value="select">🎯 Вибір / Переміщення міста</option>
+                <option value="add_burg">🏙 + Місто в клік</option>
+                <option value="add_marker">📍 + Маркер в клік</option>
+                <option value="add_route">🔗 + Шлях (2 міста)</option>
+                <option value="draw_land">🏝 Малювати суходіл</option>
+                <option value="draw_lake">🌊 Малювати озеро</option>
+                <option value="draw_river">〰 Малювати річку</option>
+              </select>
+              <select id="me-state" title="Держава для нового міста"></select>
+              <select id="me-marker-type" title="Тип маркера" style="display:none">
+                <option value="ruins">🏛 Руїни</option>
+                <option value="dungeon">⚔ Підземелля</option>
+                <option value="mine">⛏ Шахта</option>
+                <option value="portal">🌀 Портал</option>
+                <option value="shrine">⛩ Святилище</option>
+                <option value="tower">🗼 Вежа</option>
+                <option value="camp">⛺ Табір</option>
+                <option value="volcano">🌋 Вулкан</option>
+              </select>
+              <button id="me-finish-poly" class="primary" style="display:none" onclick="finishMapPolygon()">✓ Завершити контур</button>
+              <button id="me-cancel-poly" style="display:none" onclick="cancelMapPolygon()">✕ Скинути</button>
+              <span id="me-hint" class="muted" style="margin-left:auto">Клікніть по місту або карті</span>
+            </div>
           </div>
+          <div class="map-wrap">
+            <canvas id="map"></canvas>
+            <div id="map-tip" class="map-tip"></div>
+            <div class="map-legend" id="map-legend">
+              <span>★ Столиця</span>
+              <span>◆ Ринок</span>
+              <span>🌋 Вулкан</span>
+              <span style="color:var(--bad)">● Війна / Епідемія</span>
+              <span class="muted">Коліщатко — зум, клік — деталі</span>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>⏳ Літопис епох (Історичний атлас)
+            <span class="map-mode-bar" style="font-weight:400">
+              <select id="chron-filter" onchange="loadChronicle()">
+                <option value="">Усі віхи</option>
+                <option value="war">Війни й кордони</option>
+                <option value="infra">Інфраструктура</option>
+                <option value="diplomacy">Дипломатія</option>
+                <option value="politics">Політика</option>
+                <option value="party">Партія D&D</option>
+              </select>
+              <button onclick="clearHistorySnapshot()">Сьогодення</button>
+            </span>
+          </h3>
+          <div class="row">
+            <input type="range" id="chron-slider" min="0" max="0" value="0" style="flex:1" oninput="previewChronicleAt(this.value)">
+            <span id="chron-date-badge" class="chip">Теперішній час</span>
+          </div>
+          <div id="chron-info" class="ledger-note">Пересувайте повзунок, щоб побачити історичні зміни кордонів провінцій на карті та ключові події епох.</div>
+        </div>
+        <div class="card">
+          <h3><span>Рішення майстра гри <span class="chip" id="choice-cnt">0</span></span></h3>
+          <p class="ledger-note">Події з варіантами наслідків чекають на вибір. Рішення скасовуються кнопкою «Крок назад».</p>
+          <div class="scroll" style="max-height:250px" id="event-choices-box"></div>
+        </div>
+        <div class="card">
+          <h3>Останні важливі події</h3>
+          <div class="scroll" style="max-height:230px" id="recent-journal"></div>
         </div>
       </div>
       <div class="grid" style="align-content:start">
@@ -172,11 +377,11 @@
           <div id="world-charts"></div>
         </div>
         <div class="card">
-          <h3>Активні події та лиха (<span id="ev-cnt">0</span>)</h3>
+          <h3><span>Активні події та лиха (<span id="ev-cnt">0</span>)</span></h3>
           <div class="scroll" style="max-height:220px" id="active-events"></div>
         </div>
         <div class="card">
-          <h3>Активні каравани (<span id="caravan-cnt">0</span>)
+          <h3><span>Активні каравани (<span id="caravan-cnt">0</span>)</span>
             <span class="map-mode-bar" style="font-weight:400">
               <button onclick="showTab('overview');document.getElementById('map-mode').value='caravans';drawMap()">Показати на карті</button>
             </span>
@@ -185,7 +390,7 @@
           <div class="scroll" style="max-height:200px" id="caravan-list"></div>
         </div>
         <div class="card">
-          <h3>⚒ Перспективні дороги (<span id="prosp-cnt">0</span>)
+          <h3><span>⚒ Перспективні дороги (<span id="prosp-cnt">0</span>)</span>
             <span class="map-mode-bar" style="font-weight:400">
               <button onclick="showTab('overview');document.getElementById('map-mode').value='trade';drawMap()">На карті</button>
             </span>
@@ -193,16 +398,7 @@
           <p class="ledger-note">Шляхи з високим торговим потенціалом між сусідніми ринками (стежки й відсутні прямі тракти).</p>
           <div class="scroll" style="max-height:210px" id="prospective-roads-list"></div>
         </div>
-        <div class="card">
-          <h3>Рішення майстра гри <span class="chip" id="choice-cnt">0</span></h3>
-          <p class="ledger-note">Події з варіантами наслідків чекають на вибір. Рішення скасовуються кнопкою «Крок назад».</p>
-          <div class="scroll" style="max-height:260px" id="event-choices-box"></div>
-        </div>
       </div>
-    </div>
-    <div class="card" style="margin-top:14px">
-      <h3>Останні важливі події</h3>
-      <div class="scroll" style="max-height:240px" id="recent-journal"></div>
     </div>
   </section>
 
@@ -243,11 +439,13 @@
 
   <!-- РИНКИ Й ТОВАРИ -->
   <section id="tab-economy" class="tab">
-    <div class="grid g2">
+    <div class="grid g2-even">
       <div class="card">
-        <h3>Світовий каталог <span id="gd-count" class="muted"></span>
-          <input id="gd-search" placeholder="Пошук товару..." oninput="renderGoodsTable()">
-          <label style="font-weight:400"><input type="checkbox" id="gd-local" onchange="renderGoodsTable()"> Лише місцеві</label>
+        <h3><span>Світовий каталог <span id="gd-count" class="muted"></span></span>
+          <span class="map-mode-bar">
+            <input id="gd-search" placeholder="Пошук товару..." oninput="renderGoodsTable()">
+            <label style="font-weight:400"><input type="checkbox" id="gd-local" onchange="renderGoodsTable()"> Лише місцеві</label>
+          </span>
         </h3>
         <div class="scroll" style="max-height:640px">
           <table>
@@ -270,42 +468,130 @@
 
   <!-- ВІЙНИ, ПОХІД І ГІЛЬДІЇ -->
   <section id="tab-politics" class="tab">
-    <div class="grid g2">
+    <div class="grid g2-even">
       <div class="card">
         <h3>Активні війни</h3>
         <div id="wars-list"></div>
-        <h3 style="margin-top:16px">Четвертий Великий Похід на Кірос</h3>
-        <div id="crusade-box"></div>
+        <h3 style="margin-top:16px">Дипломатичні пакти та фракції</h3>
+        <div class="row">
+          <select id="pact-a" style="flex:1" aria-label="Держава А"></select>
+          <select id="pact-kind" aria-label="Тип пакту">
+            <option value="alliance">Оборонний союз</option>
+            <option value="trade_pact">Торговий пакт (-50% мита)</option>
+            <option value="embargo">Торгове ембарго</option>
+          </select>
+          <select id="pact-b" style="flex:1" aria-label="Держава Б"></select>
+          <button class="primary" onclick="pactAction(true)">Укласти</button>
+          <button onclick="pactAction(false)">Розірвати</button>
+        </div>
+        <div id="diplomacy-box"></div>
       </div>
-      <div class="card">
-        <h3>Гільдії, найманці та ордени</h3>
-        <div class="scroll" style="max-height:620px" id="guilds-box"></div>
+      <div class="grid" style="align-content:start">
+        <div class="card">
+          <h3>Четвертий Великий Похід на Кірос</h3>
+          <div id="crusade-box"></div>
+        </div>
+        <div class="card">
+          <h3>Гільдії, найманці та ордени</h3>
+          <div id="guilds-box"></div>
+        </div>
       </div>
     </div>
   </section>
 
   <!-- D&D СТІЛ -->
   <section id="tab-dnd" class="tab">
-    <div class="grid g2">
-      <div class="card">
-        <h3>Роздрібні D&D-ціни міста
-          <span class="row" style="margin:0;font-weight:400;text-transform:none">
-            <input id="dnd-city-filter" placeholder="Фільтр міста..." style="width:140px" oninput="filterCitySelect('dnd-city-filter','dnd-retail-burg')">
-            <select id="dnd-retail-burg" onchange="loadRetail(this.value)"></select>
-            <button onclick="renameSelectedRetailCity()" title="Перейменувати в overrides.json">✏</button>
-          </span>
-        </h3>
-        <div class="row">
-          <select id="dnd-retail-cat" onchange="renderRetailTable()">
-            <option value="">Усі категорії</option>
-          </select>
-          <span id="dnd-retail-mods" class="muted"></span>
+    <div class="card featured" style="margin-bottom:16px" id="party-card">
+      <h3>🧭 Загін гравців на карті світу
+        <span class="map-mode-bar" style="font-weight:400">
+          <input id="party-name-in" placeholder="Назва загону" style="width:170px">
+          <input id="party-lvl-in" type="number" min="1" max="20" style="width:65px" title="Рівень">
+          <button onclick="savePartyMeta()">Зберегти</button>
+        </span>
+      </h3>
+      <div class="grid g3" style="margin-bottom:12px">
+        <div class="pill">Локація: <b id="pt-loc">—</b></div>
+        <div class="pill">Золото загону: <b id="pt-gold">0 зм</b> · Припаси: <b id="pt-sup">0 дн.</b></div>
+        <div class="pill">Активів: <b id="pt-assets-cnt">0</b> · <button onclick="showTab('overview');drawMap()">Показати на карті</button></div>
+      </div>
+      <div class="grid g3">
+        <div class="subpanel">
+          <div class="subpanel-title">Маршрут і перехід</div>
+          <div class="row" style="margin-bottom:4px">
+            <input id="party-dest-f" placeholder="Куди (фільтр)..." style="width:138px" oninput="filterCitySelect('party-dest-f','party-dest')">
+            <select id="party-dest" style="flex:1"></select>
+          </div>
+          <div class="row" style="margin-bottom:0">
+            <select id="party-mode">
+              <option value="foot">Пішки</option><option value="wagon">Обоз</option>
+              <option value="horse">Верхи</option><option value="ship">Кораблем</option>
+            </select>
+            <button class="primary" onclick="partyMove()">Вирушити</button>
+            <button onclick="partyQuickAdd(50, 7)">+50 зм / +7 дн.</button>
+          </div>
         </div>
-        <div class="scroll" style="max-height:520px">
-          <table>
-            <thead><tr><th>Товар / Послуга</th><th>Категорія</th><th class="num">Ціна</th><th class="num">% бази</th><th>Статус</th></tr></thead>
-            <tbody id="dnd-retail-tbody"></tbody>
-          </table>
+        <div class="subpanel">
+          <div class="subpanel-title">Власні активи й репутація</div>
+          <div class="row" style="margin-bottom:4px">
+            <select id="party-asset-kind" style="flex:1">
+              <option value="caravan">Торговий караван (400 зм)</option>
+              <option value="ship">Шхуна / порт (950 зм)</option>
+              <option value="tavern">Таверна / заїзд (600 зм)</option>
+              <option value="manor">Маєток / база (1200 зм)</option>
+              <option value="workshop">Майстерня (750 зм)</option>
+            </select>
+            <button class="primary" onclick="buyPartyAsset()">Купити актив</button>
+          </div>
+          <div id="party-assets-list" class="muted" style="font-size:12px">Власних активів поки немає.</div>
+        </div>
+        <div class="subpanel">
+          <div class="subpanel-title">Генератор ігрової сцени</div>
+          <div class="row" style="margin-bottom:4px">
+            <select id="party-scene-kind" style="flex:1">
+              <option value="auto">Авто-сцена за локацією</option>
+              <option value="tavern">Таверна і чутки</option>
+              <option value="road">Дорожня пригода / тракт</option>
+              <option value="court">Аудієнція у намісника</option>
+              <option value="market">Базар / Чорний ринок</option>
+            </select>
+            <button class="primary" onclick="genPartyScene()">🎭 Сцена</button>
+          </div>
+          <div id="party-scene-box" class="muted" style="font-size:12px">Натисніть «🎭 Сцена» для миттєвої ігрової заготовки.</div>
+        </div>
+      </div>
+    </div>
+    <div class="grid g2-dnd">
+      <div class="grid" style="align-content:start">
+        <div class="card">
+          <h3>Роздрібні D&D-ціни міста
+            <span class="row" style="margin:0;font-weight:400;text-transform:none">
+              <input id="dnd-city-filter" placeholder="Фільтр міста..." style="width:140px" oninput="filterCitySelect('dnd-city-filter','dnd-retail-burg')">
+              <select id="dnd-retail-burg" onchange="loadRetail(this.value)"></select>
+              <button onclick="renameSelectedRetailCity()" title="Перейменувати в overrides.json" aria-label="Перейменувати місто">✎</button>
+            </span>
+          </h3>
+          <div class="row">
+            <select id="dnd-retail-cat" onchange="renderRetailTable()">
+              <option value="">Усі категорії</option>
+            </select>
+            <span id="dnd-retail-mods" class="muted"></span>
+          </div>
+          <div class="scroll" style="max-height:430px">
+            <table>
+              <thead><tr><th>Товар / Послуга</th><th>Категорія</th><th class="num">Ціна</th><th class="num">% бази</th><th>Статус</th></tr></thead>
+              <tbody id="dnd-retail-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Дошка квестів і чуток
+            <span class="map-mode-bar" style="font-weight:400">
+              <select id="dnd-quest-state" onchange="renderQuestBoard()"><option value="">Усі держави</option></select>
+              <button onclick="renderQuestBoard()">↻ Оновити</button>
+            </span>
+          </h3>
+          <div class="scroll" style="max-height:280px" id="dnd-quests-box"></div>
         </div>
       </div>
 
@@ -313,11 +599,11 @@
         <div class="card">
           <h3>Калькулятор маршруту і небезпеки подорожі</h3>
           <div class="row">
-            <input id="rt-from-f" placeholder="Звідки (фільтр)..." style="width:130px" oninput="filterCitySelect('rt-from-f','rt-from')">
+            <input id="rt-from-f" placeholder="Звідки (фільтр)..." style="width:138px" oninput="filterCitySelect('rt-from-f','rt-from')">
             <select id="rt-from" style="flex:1"></select>
           </div>
           <div class="row">
-            <input id="rt-to-f" placeholder="Куди (фільтр)..." style="width:130px" oninput="filterCitySelect('rt-to-f','rt-to')">
+            <input id="rt-to-f" placeholder="Куди (фільтр)..." style="width:138px" oninput="filterCitySelect('rt-to-f','rt-to')">
             <select id="rt-to" style="flex:1"></select>
           </div>
           <div class="row">
@@ -356,23 +642,13 @@
         </div>
 
         <div class="card">
-          <h3>Дошка квестів і чуток
-            <span class="map-mode-bar" style="font-weight:400">
-              <select id="dnd-quest-state" onchange="renderQuestBoard()"><option value="">Усі держави</option></select>
-              <button onclick="renderQuestBoard()">↻ Оновити</button>
-            </span>
-          </h3>
-          <div class="scroll" style="max-height:320px" id="dnd-quests-box"></div>
-        </div>
-
-        <div class="card">
           <h3>Генератор персонажів</h3>
           <div class="row">
             <select id="npc-state" style="flex:1" aria-label="Держава персонажа"></select>
-            <input id="npc-role" placeholder="Роль (необов’язково)" style="width:150px" aria-label="Роль">
+            <input id="npc-role" placeholder="Роль (необов’язково)" style="width:178px" aria-label="Роль">
             <button class="primary" onclick="generateNpc()">Створити</button>
           </div>
-          <div class="scroll" style="max-height:220px" id="npc-box"></div>
+          <div class="scroll" style="max-height:240px" id="npc-box"></div>
         </div>
       </div>
     </div>
@@ -440,6 +716,7 @@
             <option value="">Усі типи</option><option value="war">war</option><option value="event">event</option>
             <option value="diplomacy">diplomacy</option><option value="politics">politics</option>
             <option value="disease">disease</option><option value="crusade">crusade</option><option value="gm">gm</option>
+            <option value="infra">infra</option><option value="migration">migration</option><option value="party">party</option>
           </select>
           <input id="j-q" placeholder="Фільтр тексту..." oninput="loadJournal()">
         </span>
@@ -447,12 +724,223 @@
       <div class="scroll" style="max-height:460px" id="journal-full"></div>
     </div>
   </section>
+
+  <!-- КОНСТРУКТОР СВІТУ ТА ВЛАСНИХ ДАНИХ -->
+  <section id="tab-builder" class="tab">
+    <div id="builder-guide-banner" class="card featured guide-banner">
+      <h3 style="margin-bottom:6px">
+        <span>📖 Покроковий гайд: Створення власного світу <span id="gb-status-tag" class="tag">Готовий до запуску</span></span>
+        <span class="builder-actions" style="flex-wrap:wrap">
+          <button id="gb-start-btn" class="primary" onclick="startWorldGuide()">▶ Запустити гайд</button>
+          <button id="gb-pause-btn" onclick="pauseWorldGuide()" style="display:none">⏸ Пауза</button>
+          <button id="gb-resume-btn" class="primary" onclick="resumeWorldGuide()" style="display:none">▶ Продовжити</button>
+          <button id="gb-stop-btn" class="danger" onclick="stopWorldGuide()" style="display:none">⏹ Зупинити</button>
+          <button onclick="restartWorldGuide()" title="Почати гайд з Кроку 1">↺ Спочатку</button>
+          <button onclick="openGuideModal()">📑 Повний довідник</button>
+        </span>
+      </h3>
+      <div class="muted" id="gb-summary" style="font-size:12.5px">
+        Гайд проведе вас через усі 8 етапів створення власної карти: від вибору шаблону й малювання континентів до налаштування держав, міст, провінцій, доріг, власних товарів і тестування економіки. Ви можете в будь-який момент поставити його на паузу чи зупинити.
+      </div>
+      <div class="guide-steps-strip" id="gb-steps-strip"></div>
+    </div>
+
+    <div class="grid g2-even">
+      <div id="card-builder-create" class="card">
+        <h3>✨ Створити нову карту з нуля</h3>
+        <div class="row">
+          <label style="flex:1;min-width:180px">Назва: <input id="mb-name" value="Новий Світ" style="flex:1"></label>
+          <label style="flex:1;min-width:210px">Шаблон:
+            <select id="mb-template" style="flex:1" onchange="onBuilderTemplateChange(this.value)">
+              <option value="procedural">Процедурний світ (континенти, держави, міста)</option>
+              <option value="blank">Чисте полотно (ручне створення з нуля)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Держав: <input id="mb-states" type="number" min="1" max="30" value="6" style="width:64px"></label>
+          <label>Міст: <input id="mb-burgs" type="number" min="1" max="150" value="24" style="width:64px"></label>
+          <label>Континентів: <input id="mb-continents" type="number" min="1" max="6" value="2" style="width:58px"></label>
+          <label>Seed: <input id="mb-seed" type="number" value="42" style="width:72px"></label>
+        </div>
+        <div class="row">
+          <label>Ширина: <input id="mb-width" type="number" min="600" max="4000" value="1652" style="width:74px"></label>
+          <label>Висота: <input id="mb-height" type="number" min="400" max="2500" value="924" style="width:74px"></label>
+          <label>Рік: <input id="mb-year" type="number" value="1000" style="width:70px"></label>
+          <label>Ера: <input id="mb-era" value="В.Е." style="width:60px"></label>
+        </div>
+        <div class="row" style="margin-bottom:0">
+          <label><input type="checkbox" id="mb-save-lib" checked> Зберегти карту в бібліотеку (<code>save/maps/</code>)</label>
+          <button class="primary" onclick="createCustomMapFromUI()" style="margin-left:auto">✨ Створити й відкрити карту</button>
+        </div>
+      </div>
+
+      <div id="card-builder-import" class="card">
+        <h3>📥 Підтягування та Експорт власних даних</h3>
+        <div class="row">
+          <input id="mb-data-file" type="file" accept=".json" style="display:none" onchange="onCustomDataFilePicked(this.files[0])">
+          <button onclick="document.getElementById('mb-data-file').click()">📂 Завантажити .json файл даних</button>
+          <button onclick="fillCustomDataTemplate()">📄 Шаблон JSON</button>
+          <button class="primary" onclick="importCustomDataFromUI()" style="margin-left:auto">📥 Імпортувати у світ</button>
+        </div>
+        <textarea id="mb-json-in" rows="5" style="width:100%;font-family:monospace;font-size:11.5px;background:rgba(8,12,18,0.85);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px" placeholder='{"states": [...], "burgs": [...], "goods": [...], "markers": [...]}'></textarea>
+        <div class="row" style="margin:8px 0 0">
+          <input id="mb-export-name" placeholder="Назва файлу карти (опційно)" style="flex:1">
+          <button onclick="exportMapAction(true)">💾 Зберегти у бібліотеку карт</button>
+          <button onclick="exportMapAction(false)">⬇ Завантажити .json</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid g2-even" style="margin-top:14px">
+      <div id="card-builder-states" class="card">
+        <h3>👑 Держави світу (створення та редагування) <span id="bs-cnt" class="tag">0</span></h3>
+        <input type="hidden" id="bs-id">
+        <div class="row">
+          <input id="bs-uk" placeholder="Назва держави (напр. Королівство Арнор)" style="flex:1">
+          <select id="bs-gov">
+            <option value="Королівство">Королівство</option>
+            <option value="Республіка">Республіка</option>
+            <option value="Імперія">Імперія</option>
+            <option value="Князівство">Князівство</option>
+            <option value="Герцогство">Герцогство</option>
+            <option value="Теократія">Теократія</option>
+            <option value="Вільне місто">Вільне місто</option>
+          </select>
+          <input id="bs-color" type="color" value="#6b8fd4" title="Колір держави">
+        </div>
+        <div class="row">
+          <input id="bs-ruler" placeholder="Правитель" style="flex:1;min-width:120px">
+          <input id="bs-coins" placeholder="Валюта (напр. зм)" style="flex:0.85;min-width:130px">
+          <input id="bs-treasury" type="number" placeholder="Казна" value="450" style="width:84px">
+        </div>
+        <div class="row">
+          <input id="bs-cap-name" placeholder="Столиця (для нової держави)" style="flex:1">
+          <button class="primary" onclick="saveBuilderState()">💾 Зберегти державу</button>
+          <button onclick="resetBuilderState()">Очистити</button>
+        </div>
+        <div class="scroll" style="max-height:240px" id="builder-states-list"></div>
+      </div>
+
+      <div id="card-builder-burgs" class="card">
+        <h3>🏙 Міста, Ринки та Координати <span id="bb-cnt" class="tag">0</span></h3>
+        <input type="hidden" id="bb-id">
+        <div class="row">
+          <input id="bb-uk" placeholder="Назва міста" style="flex:1">
+          <select id="bb-state" style="max-width:190px"></select>
+          <input id="bb-pop" type="number" step="0.5" placeholder="Насел. (тис.)" value="12" style="width:86px">
+        </div>
+        <div class="row">
+          <label>X: <input id="bb-x" type="number" step="1" value="600" style="width:72px"></label>
+          <label>Y: <input id="bb-y" type="number" step="1" value="420" style="width:72px"></label>
+          <button onclick="pickCoordsOnMap('bb')">🎯 Вказати на карті</button>
+          <label><input type="checkbox" id="bb-cap"> Столиця</label>
+          <label><input type="checkbox" id="bb-port"> Порт</label>
+          <label><input type="checkbox" id="bb-walls" checked> Мури</label>
+        </div>
+        <div class="row">
+          <input id="bb-raw" placeholder="Сировина (напр. Зерно, Залізо)" style="flex:1">
+          <input id="bb-crafts" placeholder="Ремесла (напр. Зброя, Сукно)" style="flex:1">
+        </div>
+        <div class="row">
+          <label><input type="checkbox" id="bb-mk" checked> Окремий ринок</label>
+          <button class="primary" onclick="saveBuilderBurg()" style="margin-left:auto">💾 Зберегти місто</button>
+          <button onclick="resetBuilderBurg()">Очистити</button>
+        </div>
+        <div class="row" style="margin-bottom:6px">
+          <input id="bb-search" placeholder="Пошук міста або держави..." style="flex:1" oninput="renderBuilderBurgs()">
+        </div>
+        <div class="scroll" style="max-height:200px" id="builder-burgs-list"></div>
+      </div>
+    </div>
+
+    <div class="grid g3" style="margin-top:14px">
+      <div id="card-builder-provs" class="card">
+        <h3>🗺 Провінції та Намісники <span id="bp-cnt" class="tag">0</span></h3>
+        <input type="hidden" id="bp-id">
+        <div class="row">
+          <input id="bp-uk" placeholder="Назва провінції" style="flex:1">
+          <select id="bp-state" style="max-width:160px"></select>
+        </div>
+        <div class="row">
+          <select id="bp-burg" style="flex:1"></select>
+          <input id="bp-gov" placeholder="Намісник" style="flex:1">
+        </div>
+        <div class="row">
+          <input id="bp-spec" placeholder="Спеціалізація краю" style="flex:1">
+          <button class="primary" onclick="saveBuilderProvince()">Зберегти</button>
+          <button onclick="resetBuilderProvince()">Очистити</button>
+        </div>
+        <div class="scroll" style="max-height:190px" id="builder-provs-list"></div>
+      </div>
+
+      <div id="card-builder-edges" class="card">
+        <h3>🔗 Шляхи та Маркери локацій</h3>
+        <div class="row">
+          <select id="be-a" style="flex:1"></select>
+          <select id="be-b" style="flex:1"></select>
+          <select id="be-kind">
+            <option value="road">Тракт</option>
+            <option value="highway">Магістраль</option>
+            <option value="trail">Стежка</option>
+            <option value="sea">Морський</option>
+          </select>
+          <button class="primary" onclick="addBuilderEdge()">+ Шлях</button>
+        </div>
+        <div class="scroll" style="max-height:92px;margin-bottom:8px" id="builder-edges-list"></div>
+        <div class="row" style="border-top:1px solid var(--border);padding-top:8px">
+          <input id="bmk-name" placeholder="Назва маркера / підземелля" style="flex:1">
+          <select id="bmk-type">
+            <option value="ruins">🏛 Руїни</option>
+            <option value="dungeon">⚔ Підземелля</option>
+            <option value="mine">⛏ Шахта</option>
+            <option value="portal">🌀 Портал</option>
+            <option value="shrine">⛩ Святилище</option>
+            <option value="tower">🗼 Вежа</option>
+            <option value="volcano">🌋 Вулкан</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>X: <input id="bmk-x" type="number" value="500" style="width:64px"></label>
+          <label>Y: <input id="bmk-y" type="number" value="350" style="width:64px"></label>
+          <button onclick="pickCoordsOnMap('bmk')">🎯 На карті</button>
+          <button class="primary" onclick="addBuilderMarker()" style="margin-left:auto">+ Маркер</button>
+        </div>
+        <div class="scroll" style="max-height:110px" id="builder-markers-list"></div>
+      </div>
+
+      <div id="card-builder-goods" class="card">
+        <h3>📦 Товари та Рельєф карти</h3>
+        <div class="row">
+          <input id="bg-name" placeholder="Назва товару" style="flex:1;min-width:125px">
+          <select id="bg-kind">
+            <option value="raw">Сировина</option>
+            <option value="food">Їжа</option>
+            <option value="craft">Ремесло</option>
+            <option value="luxury">Розкіш</option>
+          </select>
+          <input id="bg-val" type="number" step="0.5" value="3.5" style="width:62px" title="Базова ціна">
+          <button class="primary" onclick="addBuilderGood()">+ Товар</button>
+        </div>
+        <div class="scroll" style="max-height:140px;margin-bottom:8px" id="builder-goods-list"></div>
+        <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:6px">
+          <div class="muted" style="font-size:12px;margin-bottom:6px">Рельєф полотна: <span id="builder-geo-stats">—</span></div>
+          <div class="row" style="margin:0;gap:6px;flex-wrap:wrap">
+            <button onclick="startMapDrawing('draw_land')">🏝 Малювати суходіл</button>
+            <button onclick="startMapDrawing('draw_lake')">🌊 Озеро</button>
+            <button onclick="startMapDrawing('draw_river')">〰 Річка</button>
+            <button class="danger" onclick="clearCustomTerrain('all')">✕ Очистити рельєф</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 </main>
 
 <div id="map-modal" class="modal-bg" onclick="if(event.target===this)closeMapModal()">
   <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <h3 style="margin:0;color:var(--accent)">Завантажити карту з Azgaar FMG</h3>
+    <div class="modal-head">
+      <h3>Завантажити карту з Azgaar FMG</h3>
       <button onclick="closeMapModal()">✕</button>
     </div>
     <p class="muted" style="margin:0 0 8px">
@@ -471,10 +959,11 @@
     </div>
     <div id="mp-status" class="muted" style="margin-top:6px"></div>
     <div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
-      <div class="muted" style="margin-bottom:6px">Або переключитись на збережену карту:</div>
+      <div class="muted" style="margin-bottom:6px">Або переключитись на збережену чи нову власну карту:</div>
       <div class="row" style="margin-bottom:0">
         <select id="mp-saved" style="flex:1"></select>
         <button onclick="submitSavedMap()">Завантажити</button>
+        <button class="primary" onclick="closeMapModal();showTab('builder')">✨ Створити з нуля</button>
       </div>
     </div>
   </div>
@@ -482,8 +971,8 @@
 
 <div id="slots-modal" class="modal-bg" onclick="if(event.target===this)closeSlotsModal()">
   <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <h3 style="margin:0;color:var(--accent)">Слоти збережень та знімки кампанії</h3>
+    <div class="modal-head">
+      <h3>Слоти збережень та знімки кампанії</h3>
       <button onclick="closeSlotsModal()">✕</button>
     </div>
     <div class="row">
@@ -497,11 +986,82 @@
 
 <div id="prov-modal" class="modal-bg" onclick="if(event.target===this)closeProvModal()">
   <div class="modal" style="width:min(760px,95vw);max-height:86vh;overflow:auto">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <h3 id="prov-modal-title" style="margin:0;color:var(--accent)">Провінція</h3>
+    <div class="modal-head">
+      <h3 id="prov-modal-title">Провінція</h3>
       <button onclick="closeProvModal()">✕</button>
     </div>
     <div id="prov-modal-body"><p class="muted">Завантаження…</p></div>
+  </div>
+</div>
+
+<div id="peace-modal" class="modal-bg" onclick="if(event.target===this)closePeaceModal()">
+  <div class="modal" style="width:min(680px,95vw);max-height:86vh;overflow:auto">
+    <div class="modal-head">
+      <h3 id="peace-modal-title">Мирний трактат</h3>
+      <button onclick="closePeaceModal()">✕</button>
+    </div>
+    <div id="peace-war-summary" class="muted" style="margin-bottom:10px"></div>
+    <h4 style="margin:8px 0 4px;color:var(--accent)">Анексія окупованих провінцій</h4>
+    <div id="peace-annex-box" class="scroll" style="max-height:160px;margin-bottom:10px"></div>
+    <div class="row" style="margin-bottom:8px">
+      <label style="flex:1">Репарації (% скарбниці переможеного): <b id="peace-rep-val">15%</b>
+        <input id="peace-rep" type="range" min="0" max="50" step="5" value="15" style="width:100%" oninput="document.getElementById('peace-rep-val').textContent=this.value+'%'">
+      </label>
+    </div>
+    <div class="row" style="margin-bottom:12px">
+      <label><input type="checkbox" id="peace-vassal"> Васалітет переможеного</label>
+      <label style="margin-left:auto">Перемир’я (міс.): <input id="peace-truce" type="number" min="6" max="120" value="36" style="width:70px"></label>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-bottom:0">
+      <button onclick="submitPeaceModal('white_peace')">Білий мир (status quo)</button>
+      <button class="primary" onclick="submitPeaceModal('custom')">Підписати трактат</button>
+      <button onclick="closePeaceModal()">Скасувати</button>
+    </div>
+  </div>
+</div>
+
+<div id="guide-modal" class="modal-bg" onclick="if(event.target===this)closeGuideModal()">
+  <div class="modal" style="width:min(820px,95vw);max-height:88vh;overflow:auto">
+    <div class="modal-head">
+      <h3>📖 Повний довідник зі створення власного світу</h3>
+      <button onclick="closeGuideModal()">✕</button>
+    </div>
+    <p class="muted" style="margin:0 0 12px">
+      Нижче наведено всі 8 етапів створення кастомної карти та власної економіки. Натисніть <b>«▶ Запустити з цього кроку»</b> біля будь-якого розділу, щоб відкрити інтерактивну підказку з підсвічуванням інтерфейсу (її можна в будь-яку мить поставити на паузу чи зупинити).
+    </p>
+    <div id="guide-modal-body"></div>
+  </div>
+</div>
+
+<div id="guide-dock" class="guide-dock" role="dialog" aria-label="Інтерактивний гайд створення світу">
+  <div id="guide-dock-running">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <span class="tag warn" id="gd-step-badge">Крок 1 / 8</span>
+      <span class="builder-actions">
+        <button onclick="openGuideModal()" title="Відкрити повний довідник">📑</button>
+        <button onclick="pauseWorldGuide()" title="Поставити на паузу та згорнути">⏸ Пауза</button>
+        <button class="danger" onclick="stopWorldGuide()" title="Зупинити гайд">⏹ Стоп</button>
+      </span>
+    </div>
+    <div class="guide-progress"><div id="gd-progress-bar" style="width:12.5%"></div></div>
+    <h4 id="gd-title" style="margin:0 0 6px;color:var(--brass-bright);font-size:15.5px">—</h4>
+    <div id="gd-body" style="font-size:13px;line-height:1.5;color:var(--text)"></div>
+    <div class="guide-tip-box" id="gd-tip"></div>
+    <div class="row" style="margin:10px 0 0;justify-content:space-between">
+      <button id="gd-action-btn" onclick="runGuideQuickAction()">⚡ Відкрити інструмент</button>
+      <span class="builder-actions">
+        <button id="gd-prev-btn" onclick="prevGuideStep()">◀ Назад</button>
+        <button id="gd-next-btn" class="primary" onclick="nextGuideStep()">Далі ▶</button>
+      </span>
+    </div>
+  </div>
+  <div id="guide-dock-paused" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+    <span style="font-size:12.5px">⏸ <b style="color:var(--brass-bright)" id="gd-paused-label">Гайд на паузі (Крок 1/8)</b></span>
+    <span class="builder-actions">
+      <button class="primary" onclick="resumeWorldGuide()">▶ Продовжити</button>
+      <button onclick="openGuideModal()">📑 Довідник</button>
+      <button class="danger" onclick="stopWorldGuide()">⏹ Стоп</button>
+    </span>
   </div>
 </div>
 
@@ -566,12 +1126,26 @@ function showTab(name, btn) {
   if (navBtn) navBtn.classList.add('active');
   if (name === 'economy') { loadGoods(); }
   if (name === 'dnd') { initDndTab(); }
-  if (name === 'politics') { loadGuilds(); }
+  if (name === 'politics') { loadGuilds(); loadDiplomacy(); }
   if (name === 'gm') { loadJournal(); loadConfig(); }
+  if (name === 'builder') { refreshBuilderTab(); }
   if (name === 'overview') { setTimeout(drawMap, 20); }
+  if (typeof renderGuideUI === 'function' && typeof worldGuideState !== 'undefined' && worldGuideState.status !== 'stopped') {
+    renderGuideUI();
+  }
 }
 
+const mapEditor = {
+  active: false,
+  tool: 'select',
+  movingBurg: null,
+  routeFirstBurg: null,
+  polyPts: [],
+  pickTarget: null,
+};
+
 let _lastMapKey = null;
+let _lastMapSource = null;
 let _refreshSeq = 0;
 async function loadGeo(expectedKey = null) {
   const g = await api('/api/map_geo');
@@ -602,8 +1176,11 @@ async function refresh() {
   if (seq !== _refreshSeq) return fresh;
   DATA = fresh;
   const mapKey = DATA.map_version || `${DATA.world_name}|${DATA.source_file}|${DATA.states.length}`;
+  const mapSource = `${DATA.world_name}|${DATA.source_file}`;
   const mapChanged = (_lastMapKey !== null && _lastMapKey !== mapKey);
+  const sourceChanged = (_lastMapSource !== null && _lastMapSource !== mapSource);
   _lastMapKey = mapKey;
+  _lastMapSource = mapSource;
   document.title = `${DATA.world_name} — Симуляція економіки та подій`;
   document.getElementById('h-brand').textContent = '⚔ ' + (DATA.world_name || 'Ферія');
   const badge = document.getElementById('map-econ-badge');
@@ -631,7 +1208,7 @@ async function refresh() {
   contSel.innerHTML = '<option value="">Усі континенти</option>' +
     (DATA.continents || []).map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
   if ((DATA.continents || []).includes(prevCont)) contSel.value = prevCont;
-  if (mapChanged) {
+  if (sourceChanged) {
     document.getElementById('mk-select').innerHTML = '';
     window._activeRoute = null;
     window._dndInited = false;
@@ -653,7 +1230,11 @@ async function refresh() {
   populateSelects(mapChanged);
   updatePeaceSelect();
   loadJournal();
+  loadChronicle();
   if (document.getElementById('tab-gm').classList.contains('active')) loadConfig();
+  if (document.getElementById('tab-politics').classList.contains('active')) loadDiplomacy();
+  if (document.getElementById('tab-dnd').classList.contains('active')) loadParty();
+  if (document.getElementById('tab-builder').classList.contains('active')) refreshBuilderTab();
   drawMap();
   return DATA;
 }
@@ -698,12 +1279,77 @@ async function exportObsidian() {
   const res = await api('/api/report', {});
   toast(res.message || 'Експортовано');
 }
+async function syncObsidian() {
+  const res = await api('/api/sync_obsidian', {});
+  toast(res.message || res.error || 'Синхронізовано з Obsidian');
+  if (!res.error) await refresh();
+}
+async function exportFoundry() {
+  const res = await api('/api/foundry_export');
+  if (res.error) { toast(res.error); return; }
+  const c = res.counts || {};
+  toast(`Foundry VTT: ${c.actors ?? 0} NPC, ${c.shops ?? 0} крамниць, ${c.journals ?? 0} нотаток → ${res.out_dir || 'foundry_export'}`);
+}
+async function loadChronicle() {
+  const slider = document.getElementById('chron-slider');
+  const badge = document.getElementById('chron-date-badge');
+  const info = document.getElementById('chron-info');
+  if (!slider) return;
+  const kind = document.getElementById('chron-filter')?.value || '';
+  const d = await api('/api/chronicle?limit=160' + (kind ? ('&kind=' + encodeURIComponent(kind)) : ''));
+  if (d.error) return;
+  const list = d.entries || [];
+  window._chronEntries = list;
+  slider.max = String(Math.max(0, list.length - 1));
+  if (!window._histManual) {
+    slider.value = slider.max;
+    if (badge) badge.textContent = DATA ? `Теперішній час (${DATA.date})` : 'Теперішній час';
+    if (info) {
+      if (list.length) {
+        const last = list[list.length - 1];
+        info.innerHTML = `Записів у літописі: <b>${list.length}</b> · Остання віха (${last.m}/${last.y}): ${escHtml(last.text || '')}`;
+      } else {
+        info.textContent = 'Пересувайте повзунок, щоб побачити історичні зміни кордонів провінцій на карті та ключові події епох.';
+      }
+    }
+  }
+}
+function previewChronicleAt(idx) {
+  const list = window._chronEntries || [];
+  const e = list[Number(idx)];
+  const badge = document.getElementById('chron-date-badge');
+  const info = document.getElementById('chron-info');
+  if (!e) return;
+  window._histManual = true;
+  window._historicalOwners = e.prov_owners || null;
+  window._histSnapKey = e.prov_owners ? String(e.tick) : '';
+  if (badge) badge.textContent = `📜 Історія: ${e.m}/${e.y} (тік ${e.tick})`;
+  if (info) {
+    const evs = (e.events || []).length ? `<div class="muted" style="font-size:11px">• ${e.events.map(escHtml).join(' · ')}</div>` : '';
+    info.innerHTML = `<b>${e.m}/${e.y}:</b> ${escHtml(e.text || '')} · Насел.: <b>${fmtN(e.pop || 0)}</b> · ВВП: <b>${fmtN(e.gdp || 0)}</b> · Воєн: <b>${e.war_count ?? 0}</b>${evs}`;
+  }
+  drawMap();
+}
+function clearHistorySnapshot() {
+  window._histManual = false;
+  window._historicalOwners = null;
+  window._histSnapKey = '';
+  const list = window._chronEntries || [];
+  const slider = document.getElementById('chron-slider');
+  if (slider) slider.value = String(Math.max(0, list.length - 1));
+  const badge = document.getElementById('chron-date-badge');
+  if (badge) badge.textContent = DATA ? `Теперішній час (${DATA.date})` : 'Теперішній час';
+  drawMap();
+  loadChronicle();
+}
 
 // ---------------- КАРТА І ТЕПЛОВІ ШАРИ
 function resetView() {
   const cv = document.getElementById('map');
-  const s = Math.min(cv.clientWidth / DATA.width, cv.clientHeight / DATA.height);
-  view = { s, x: (cv.clientWidth - DATA.width * s) / 2, y: (cv.clientHeight - DATA.height * s) / 2 };
+  if (!DATA || !cv || !cv.clientWidth || !cv.clientHeight) return;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  const s = Math.min(Math.max(40, w - 32) / DATA.width, Math.max(40, h - 24) / DATA.height);
+  view = { s, x: (w - DATA.width * s) / 2, y: (h - DATA.height * s) / 2, userMoved: false, _fitted: true, _lastFitW: w };
   drawMap();
 }
 const MAP_COLORS = { ink: [7,12,19], parchment: [220,210,184], verdigris: [42,99,89], oxblood: [110,40,51], brass: [168,136,85], slate: [106,123,149] };
@@ -755,13 +1401,13 @@ function updateMapLegend(mode) {
   const base = '<span>★ Столиця</span><span>◆ Ринок</span><span>🌋 Вулкан</span>';
   const hint = '<span class="muted">Коліщатко — зум, клік — деталі</span>';
   const legends = {
-    political: '<span>Межі держав</span>',
+    political: '<span>Межі держав · блакитні дуги — біженці · ⚔ — загін</span>',
     provinces: '<span>Коло — намісник, пунктир — окупація</span>',
-    food: '<span>Від стагнації до дефіциту</span>',
+    food: '<span>Від стагнації до дефіциту · блакитні дуги — міграція</span>',
     food_sat: '<span>Бідний ↔ забезпечений</span>',
     loyalty: '<span>Коло — лояльність намісника</span>',
-    trade: '<span>Лінії — потік (дорога/стежка/море), пунктир ⚒ — перспективні тракти</span>',
-    caravans: '<span>Суцільна лінія — магістраль, ● — караван із вантажем</span>',
+    trade: '<span>Лінії — потік (магістраль/тракт/стежка/море), фіолет — контрабанда, ⚒ — проєкт</span>',
+    caravans: '<span>Суцільна — магістраль, фіолет — контрабанда, ● — караван</span>',
     geography: '<span>Кільце — кліматичний пояс, ⚓ — порт, ≈ — річка, зірка — регіон зі specialties</span>',
     scarcity: '<span>Квадрат — ціна до бази</span>',
     stability: '<span>Низька ↔ висока</span>',
@@ -788,6 +1434,34 @@ function _provLoyaltyColor(p) {
     : (p.loyalty >= 45 ? rgba(MAP_COLORS.brass, 0.62)
     : (p.loyalty >= 20 ? rgba(MAP_COLORS.slate, 0.60) : rgba(MAP_COLORS.oxblood, 0.72)));
 }
+function _drawCompassRose(ctx, w) {
+  const cx = w - 34, cy = 34, r = 17;
+  ctx.save();
+  ctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+  ctx.translate(cx, cy);
+  ctx.strokeStyle = 'rgba(197, 155, 87, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 2);
+    ctx.fillStyle = i === 0 ? 'rgba(223, 182, 111, 0.82)' : 'rgba(197, 155, 87, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(0, -r + 1); ctx.lineTo(3.2, 0); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(231, 222, 200, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(0, -r + 1); ctx.lineTo(-3.2, 0); ctx.lineTo(0, 0); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(223, 182, 111, 0.85)';
+  ctx.font = '600 8px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Пн', 0, -r - 4);
+  ctx.restore();
+}
 function drawMap() {
   if (!DATA) return;
   const cv = document.getElementById('map');
@@ -795,13 +1469,17 @@ function drawMap() {
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
-  if (view.s === 1 && view.x === 0) {
-    view.s = Math.min(w / DATA.width, h / DATA.height);
-    view.x = (w - DATA.width * view.s) / 2; view.y = (h - DATA.height * view.s) / 2;
+  if (!view._fitted || (!view.userMoved && Math.abs((view._lastFitW || 0) - w) > 8)) {
+    const s = Math.min(Math.max(40, w - 32) / DATA.width, Math.max(40, h - 24) / DATA.height);
+    view = { s, x: (w - DATA.width * s) / 2, y: (h - DATA.height * s) / 2, userMoved: false, _fitted: true, _lastFitW: w };
   }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#04080e'; ctx.fillRect(0, 0, w, h);
+  const oceanGrad = ctx.createRadialGradient(w * 0.5, h * 0.44, Math.min(w, h) * 0.08, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  oceanGrad.addColorStop(0, '#07111e');
+  oceanGrad.addColorStop(1, '#03060c');
+  ctx.fillStyle = oceanGrad;
+  ctx.fillRect(0, 0, w, h);
 
   const mode = document.getElementById('map-mode')?.value || 'political';
   const chkProvs = Boolean(document.getElementById('chk-provs')?.checked);
@@ -822,9 +1500,9 @@ function drawMap() {
   const hasProvBodies = GEO.provBodies && Object.keys(GEO.provBodies).length > 0;
   const stById = new Map(DATA.states.map(s => [s.id, s]));
 
-  // 1) Кешований базовий шар векторної географії (суша, держави, полігони провінцій, озера, річки, кордони)
+  // 1) Кешований базовий шар векторної географії (сітка, узбережжя, суша, держави, провінції, озера, річки, кордони)
   if (GEO.ready) {
-    const cacheKey = `${w}|${h}|${dpr}|${mode}|${chkProvs}|${DATA.tick}|${DATA.map_version || ''}|${view.x.toFixed(2)}|${view.y.toFixed(2)}|${view.s.toFixed(4)}`;
+    const cacheKey = `${w}|${h}|${dpr}|${mode}|${chkProvs}|${DATA.tick}|${DATA.map_version || ''}|${window._histSnapKey || ''}|${view.x.toFixed(2)}|${view.y.toFixed(2)}|${view.s.toFixed(4)}`;
     if (_geoLayerCache.key !== cacheKey) {
       const oc = _geoLayerCache.canvas;
       if (oc.width !== cv.width || oc.height !== cv.height) { oc.width = cv.width; oc.height = cv.height; }
@@ -835,7 +1513,22 @@ function drawMap() {
       octx.translate(view.x, view.y);
       octx.scale(view.s, view.s);
 
-      octx.fillStyle = rgba(MAP_COLORS.ink, 0.95);
+      // Тонка картографічна сітка широт/меридіанів
+      const mw = DATA.width || 1200, mh = DATA.height || 800, step = 160;
+      octx.strokeStyle = 'rgba(231, 222, 200, 0.035)';
+      octx.lineWidth = 0.7 / view.s;
+      octx.beginPath();
+      for (let gx = step; gx < mw; gx += step) { octx.moveTo(gx, 0); octx.lineTo(gx, mh); }
+      for (let gy = step; gy < mh; gy += step) { octx.moveTo(0, gy); octx.lineTo(mw, gy); }
+      octx.stroke();
+
+      // М’який контур мілководдя навколо берегової лінії
+      octx.strokeStyle = 'rgba(130, 166, 156, 0.14)';
+      octx.lineWidth = 3.2 / view.s;
+      octx.lineJoin = 'round';
+      for (const p of GEO.land) octx.stroke(p);
+
+      octx.fillStyle = rgba(MAP_COLORS.ink, 0.96);
       for (const p of GEO.land) octx.fill(p);
 
       octx.save();
@@ -850,7 +1543,17 @@ function drawMap() {
 
       if (hasProvBodies) {
         octx.save();
-        if (mode === 'provinces' || mode === 'loyalty') {
+        if (window._historicalOwners && (mode === 'political' || mode === 'provinces')) {
+          octx.globalAlpha = 0.72;
+          for (const p of provs) {
+            const pp = GEO.provBodies[String(p.id)];
+            if (!pp) continue;
+            const histSid = window._historicalOwners[String(p.id)] ?? window._historicalOwners[p.id] ?? p.state;
+            const owner = stById.get(Number(histSid));
+            octx.fillStyle = (owner && owner.color) || p.color || rgba(MAP_COLORS.brass, 0.6);
+            octx.fill(pp);
+          }
+        } else if (mode === 'provinces' || mode === 'loyalty') {
           octx.globalAlpha = 0.78;
           for (const p of provs) {
             const pp = GEO.provBodies[String(p.id)];
@@ -933,6 +1636,10 @@ function drawMap() {
           ctx.setLineDash([6 / view.s, 4 / view.s]);
           ctx.strokeStyle = heat(t, 0.78);
           ctx.lineWidth = (1.0 + 4.4 * t) / view.s;
+        } else if (ek === 'highway') {
+          ctx.setLineDash([]);
+          ctx.strokeStyle = heat(Math.max(0.65, t), 0.96);
+          ctx.lineWidth = (2.2 + 5.8 * t) / view.s;
         } else {
           ctx.setLineDash(ek === 'trail' ? [8 / view.s, 3 / view.s] : []);
           ctx.strokeStyle = heat(t, ek === 'road' ? 0.92 : 0.78);
@@ -940,14 +1647,26 @@ function drawMap() {
         }
       } else if (mode === 'wealth') {
         ctx.setLineDash(e.sea ? [5 / view.s, 4 / view.s] : []);
-        ctx.strokeStyle = e.sea ? rgba(MAP_COLORS.slate, 0.55) : rgba(MAP_COLORS.brass, 0.55);
-        ctx.lineWidth = Math.max(1.0, Math.min(5.5, Math.sqrt(e.flow || 1) * 0.35)) / view.s;
+        ctx.strokeStyle = e.sea ? rgba(MAP_COLORS.slate, 0.55) : (ek === 'highway' ? 'rgba(235, 193, 95, 0.78)' : rgba(MAP_COLORS.brass, 0.55));
+        ctx.lineWidth = Math.max(ek === 'highway' ? 2.0 : 1.0, Math.min(5.5, Math.sqrt(e.flow || 1) * 0.35)) / view.s;
       } else {
         ctx.setLineDash(e.sea ? [5 / view.s, 4 / view.s] : []);
-        ctx.strokeStyle = e.sea ? rgba(MAP_COLORS.slate, 0.30) : rgba(MAP_COLORS.brass, 0.32);
-        ctx.lineWidth = Math.max(0.7, Math.min(4, Math.sqrt(e.flow || 1) * 0.25)) / view.s;
+        ctx.strokeStyle = e.sea ? rgba(MAP_COLORS.slate, 0.30) : (ek === 'highway' ? 'rgba(235, 193, 95, 0.62)' : rgba(MAP_COLORS.brass, 0.32));
+        ctx.lineWidth = Math.max(ek === 'highway' ? 1.8 : 0.7, Math.min(4.2, Math.sqrt(e.flow || 1) * 0.25)) / view.s;
       }
       _strokeEdgePath(ctx, e);
+      if (mode === 'trade' && !e.sea && (ek === 'road' || ek === 'highway') && (e.condition ?? 100) < 65) {
+        ctx.setLineDash([3 / view.s, 4 / view.s]);
+        ctx.strokeStyle = 'rgba(220, 75, 75, 0.65)';
+        ctx.lineWidth = 1.4 / view.s;
+        _strokeEdgePath(ctx, e);
+      }
+      if ((mode === 'trade' || mode === 'caravans') && (e.smuggling_flow || 0) > 0.5) {
+        ctx.setLineDash([4 / view.s, 4 / view.s]);
+        ctx.strokeStyle = 'rgba(216, 98, 255, 0.84)';
+        ctx.lineWidth = Math.min(3.5, 1.1 + Math.sqrt(e.smuggling_flow) * 0.25) / view.s;
+        _strokeEdgePath(ctx, e);
+      }
     }
     ctx.restore();
   }
@@ -955,7 +1674,7 @@ function drawMap() {
   if (mode === 'trade' && (DATA.prospective_roads || []).length) {
     ctx.save();
     for (const r of DATA.prospective_roads) {
-      ctx.strokeStyle = '#ffd166';
+      ctx.strokeStyle = r.target_kind === 'highway' ? '#7fe3c4' : '#ffd166';
       ctx.lineWidth = 2.6 / view.s;
       ctx.setLineDash([8 / view.s, 5 / view.s]);
       _strokeEdgePath(ctx, r);
@@ -964,10 +1683,10 @@ function drawMap() {
         ctx.setLineDash([]);
         ctx.fillStyle = 'rgba(14,22,32,0.92)';
         ctx.beginPath(); ctx.arc(r.mid_x, r.mid_y, mr, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#ffd166';
+        ctx.strokeStyle = r.target_kind === 'highway' ? '#7fe3c4' : '#ffd166';
         ctx.lineWidth = 1.6 / view.s;
         ctx.stroke();
-        ctx.fillStyle = '#ffd166';
+        ctx.fillStyle = r.target_kind === 'highway' ? '#7fe3c4' : '#ffd166';
         ctx.font = `${Math.max(8, 10 / Math.pow(view.s, 0.65))}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -999,6 +1718,25 @@ function drawMap() {
       ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = rgba(MAP_COLORS.parchment, 0.9); ctx.lineWidth = 1 / view.s; ctx.stroke();
     }
+  }
+
+  if ((DATA.migration_flows || []).length && (mode === 'political' || mode === 'war' || mode === 'food' || mode === 'caravans')) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(88, 196, 255, 0.72)';
+    ctx.lineWidth = 1.8 / view.s;
+    ctx.setLineDash([6 / view.s, 4 / view.s]);
+    for (const mf of DATA.migration_flows) {
+      const mFrom = mkById.get(mf.from_market);
+      const mTo = mkById.get(mf.to_market);
+      const fx = mf.from_x ?? mFrom?.x, fy = mf.from_y ?? mFrom?.y;
+      const tx = mf.to_x ?? mTo?.x, ty = mf.to_y ?? mTo?.y;
+      if (!Number.isFinite(fx) || !Number.isFinite(fy) || !Number.isFinite(tx) || !Number.isFinite(ty)) continue;
+      const cx = (fx + tx) / 2, cy = (fy + ty) / 2 - Math.hypot(tx - fx, ty - fy) * 0.14;
+      ctx.beginPath(); ctx.moveTo(fx, fy); ctx.quadraticCurveTo(cx, cy, tx, ty); ctx.stroke();
+      ctx.fillStyle = 'rgba(88, 196, 255, 0.95)';
+      ctx.beginPath(); ctx.arc(tx, ty, 3.2 / view.s, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
   }
 
   // Підсвічений маршрут подорожі з D&D-калькулятора
@@ -1056,8 +1794,17 @@ function drawMap() {
     ctx.strokeRect(m.x - r, m.y - r, r * 2, r * 2);
   }
   for (const mk of DATA.markers) {
-    ctx.fillStyle = '#ff6b35';
-    ctx.beginPath(); ctx.arc(mk.x, mk.y, 4 / view.s, 0, Math.PI * 2); ctx.fill();
+    if (mk.custom || view.s > 1.35) {
+      ctx.save();
+      ctx.font = `${Math.max(11, 13 / view.s)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(mk.icon || '🌋', mk.x, mk.y);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#ff6b35';
+      ctx.beginPath(); ctx.arc(mk.x, mk.y, 4 / view.s, 0, Math.PI * 2); ctx.fill();
+    }
   }
   for (const p of provs) {
     if (p.x == null || p.y == null) continue;
@@ -1091,27 +1838,115 @@ function drawMap() {
     }
   }
   if (document.getElementById('chk-labels').checked) {
-    ctx.font = `${Math.max(10, 11 / view.s)}px ${getComputedStyle(document.body).fontFamily}`;
-    ctx.fillStyle = rgba(MAP_COLORS.parchment, 0.92);
-    for (const s of DATA.states) {
-      if (s.gdp > 50000 || view.s > 1.3) ctx.fillText(s.uk, s.cx + 6 / view.s, s.cy - 4 / view.s);
+    const stateScreenPx = Math.min(15, 11 + Math.max(0, view.s - 1) * 1.2);
+    const stateFontWorld = stateScreenPx / view.s;
+    const thState = stateFontWorld * 1.2;
+    ctx.font = `600 ${stateFontWorld}px ${getComputedStyle(document.documentElement).getPropertyValue('--serif') || 'Georgia, serif'}`;
+    ctx.strokeStyle = 'rgba(5, 8, 14, 0.88)';
+    ctx.lineWidth = 3.0 / view.s;
+    ctx.lineJoin = 'round';
+    ctx.fillStyle = rgba(MAP_COLORS.parchment, 0.95);
+    const placed = [];
+    const worldLeft = (6 - view.x) / view.s;
+    const worldRight = (w - 6 - view.x) / view.s;
+    const worldTop = (6 - view.y) / view.s;
+    const worldBottom = (h - 6 - view.y) / view.s;
+    const collides = (box) => placed.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]));
+    const statesSorted = DATA.states.slice().sort((a, b) => (b.gdp || 0) - (a.gdp || 0));
+    for (const s of statesSorted) {
+      if (!(s.gdp > 50000 || view.s > 1.3)) continue;
+      if (s.cx < worldLeft || s.cx > worldRight || s.cy < worldTop || s.cy > worldBottom) continue;
+      const tw = ctx.measureText(s.uk).width;
+      let lx = s.cx + 6 / view.s;
+      if (lx + tw > worldRight) lx = Math.max(worldLeft, s.cx - tw - 6 / view.s);
+      const ly = s.cy - 4 / view.s;
+      const box = [lx - 4 / view.s, ly - thState, lx + tw + 4 / view.s, ly + 4 / view.s];
+      if (collides(box)) continue;
+      placed.push(box);
+      ctx.strokeText(s.uk, lx, ly);
+      ctx.fillText(s.uk, lx, ly);
     }
     if ((showProvs || mode === 'geography') && view.s > 1.25) {
-      ctx.font = `${Math.max(8, 9.5 / view.s)}px sans-serif`;
-      ctx.fillStyle = 'rgba(212,166,74,0.90)';
+      const provFontWorld = 10.5 / view.s;
+      const thProv = provFontWorld * 1.2;
+      ctx.font = `${provFontWorld}px sans-serif`;
+      ctx.lineWidth = 2.4 / view.s;
+      ctx.fillStyle = 'rgba(223, 182, 111, 0.94)';
       for (const p of provs) {
         if (p.x == null || p.y == null) continue;
-        if (mode === 'geography') {
-          const reg = (DATA.geography?.regions || {})[p.id];
-          if (!(reg?.specialties || []).length) continue;
-          ctx.fillText('★ ' + p.uk, p.x + 7 / view.s, p.y + 3 / view.s);
-        } else {
-          ctx.fillText(p.uk, p.x + 7 / view.s, p.y + 3 / view.s);
-        }
+        if (p.x < worldLeft || p.x > worldRight || p.y < worldTop || p.y > worldBottom) continue;
+        const txt = mode === 'geography'
+          ? ((DATA.geography?.regions || {})[p.id]?.specialties?.length ? '★ ' + p.uk : '')
+          : p.uk;
+        if (!txt) continue;
+        const ptw = ctx.measureText(txt).width;
+        let px = p.x + 7 / view.s, py = p.y + 3 / view.s;
+        if (px + ptw > worldRight) px = Math.max(worldLeft, p.x - ptw - 7 / view.s);
+        const box = [px - 3 / view.s, py - thProv, px + ptw + 3 / view.s, py + 3 / view.s];
+        if (collides(box)) continue;
+        placed.push(box);
+        ctx.strokeText(txt, px, py);
+        ctx.fillText(txt, px, py);
+      }
+    }
+  }
+  if (document.getElementById('chk-party')?.checked !== false && DATA.party && Number.isFinite(DATA.party.x) && Number.isFinite(DATA.party.y)) {
+    const pt = DATA.party;
+    const pr = 7.5 / Math.pow(view.s, 0.55);
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.28)';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, pr * 1.9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd166';
+    ctx.strokeStyle = '#070c13';
+    ctx.lineWidth = 1.6 / view.s;
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y - pr * 1.25);
+    ctx.lineTo(pt.x + pr * 1.05, pt.y);
+    ctx.lineTo(pt.x, pt.y + pr * 1.25);
+    ctx.lineTo(pt.x - pr * 1.05, pt.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = `600 ${Math.max(9.5, 11 / view.s)}px sans-serif`;
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(`⚔ ${pt.name || 'Загін'}`, pt.x + pr * 1.35, pt.y + 3 / view.s);
+    ctx.restore();
+  }
+  if (mapEditor.active || mapEditor.pickTarget) {
+    if (mapEditor.polyPts.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = mapEditor.tool === 'draw_land' ? '#6E9E7E' : '#5fb7c9';
+      ctx.fillStyle = mapEditor.tool === 'draw_land' ? 'rgba(110,158,126,0.22)' : 'rgba(95,183,201,0.22)';
+      ctx.lineWidth = 2.2 / view.s;
+      ctx.setLineDash([5 / view.s, 4 / view.s]);
+      ctx.beginPath();
+      mapEditor.polyPts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
+      if (mapEditor.polyPts.length >= 3 && mapEditor.tool !== 'draw_river') {
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const p of mapEditor.polyPts) {
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath(); ctx.arc(p[0], p[1], 4 / view.s, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+    const hlId = mapEditor.movingBurg || mapEditor.routeFirstBurg;
+    if (hlId != null) {
+      const hb = DATA.burgs.find(x => x.id === hlId);
+      if (hb) {
+        ctx.save();
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.5 / view.s;
+        ctx.beginPath(); ctx.arc(hb.x, hb.y, 12 / view.s, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
       }
     }
   }
   ctx.restore();
+  _drawCompassRose(ctx, w);
 }
 function _findStateAtPoint(wx, wy) {
   if (!GEO.ready) return null;
@@ -1150,6 +1985,10 @@ function placeMapTip(tip, mx, my) {
 }
 function initMapEvents() {
   const cv = document.getElementById('map'), tip = document.getElementById('map-tip');
+  if (typeof ResizeObserver !== 'undefined' && cv.parentElement) {
+    new ResizeObserver(() => scheduleDrawMap()).observe(cv.parentElement);
+  }
+  window.addEventListener('resize', scheduleDrawMap);
   cv.addEventListener('wheel', e => {
     e.preventDefault();
     const rc = cv.getBoundingClientRect(), mx = e.clientX - rc.left, my = e.clientY - rc.top;
@@ -1157,15 +1996,23 @@ function initMapEvents() {
     const ns = Math.max(0.25, Math.min(12, view.s * f));
     view.x = mx - (mx - view.x) * (ns / view.s);
     view.y = my - (my - view.y) * (ns / view.s);
-    view.s = ns; scheduleDrawMap();
+    view.s = ns; view.userMoved = true; scheduleDrawMap();
   }, { passive: false });
   cv.addEventListener('mousedown', e => { drag = { x: e.clientX - view.x, y: e.clientY - view.y, moved: false }; });
   window.addEventListener('mouseup', () => { drag = null; });
   cv.addEventListener('mousemove', e => {
     const rc = cv.getBoundingClientRect(), mx = e.clientX - rc.left, my = e.clientY - rc.top;
-    if (drag) { drag.moved = true; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; scheduleDrawMap(); tip.style.display='none'; return; }
+    if (drag) { drag.moved = true; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; view.userMoved = true; scheduleDrawMap(); tip.style.display='none'; return; }
     if (!DATA) return;
     const wx = (mx - view.x) / view.s, wy = (my - view.y) / view.s;
+    if (document.getElementById('chk-party')?.checked !== false && DATA.party && Number.isFinite(DATA.party.x) && Number.isFinite(DATA.party.y)) {
+      const pt = DATA.party;
+      if ((pt.x - wx) ** 2 + (pt.y - wy) ** 2 < (16 / view.s) ** 2) {
+        tip.innerHTML = `<b>⚔ ${escHtml(pt.name || 'Загін')}</b> (рів. ${pt.level ?? 1})<br>Золото: <b>${fmtN(pt.gold_zm ?? 0)} зм</b> · Припаси: <b>${pt.supplies_days ?? 0} дн.</b><br>Активів: ${(pt.assets || []).length} · <span class="muted">Керування у вкладці D&D Стіл</span>`;
+        placeMapTip(tip, mx, my);
+        return;
+      }
+    }
     const mode = document.getElementById('map-mode')?.value || 'political';
     const provs = DATA.provinces || [];
     if ((mode === 'provinces' || mode === 'loyalty') && provs.length) {
@@ -1194,7 +2041,8 @@ function initMapEvents() {
         if (d < br) { br = d; bestR = r; }
       }
       if (bestR) {
-        tip.innerHTML = `<b>⚒ ${escHtml(bestR.action_uk)}</b><br>${escHtml(bestR.a_uk)} ↔ ${escHtml(bestR.b_uk)}<br>Товари: ${escHtml((bestR.goods || []).join(', ') || 'різні')}<br>Вартість: <b>${fmtN(bestR.cost_zm)} зм</b> · ROI: <b>${bestR.roi}</b><br><span class="muted">Клік — збудувати тракт</span>`;
+        const cond = bestR.condition != null ? ` · Стан: <b>${Math.round(bestR.condition)}%</b>` : '';
+        tip.innerHTML = `<b>⚒ ${escHtml(bestR.action_uk)}</b><br>${escHtml(bestR.a_uk)} ↔ ${escHtml(bestR.b_uk)}<br>Товари: ${escHtml((bestR.goods || []).join(', ') || 'різні')}<br>Вартість: <b>${fmtN(bestR.cost_zm)} зм</b> · ROI: <b>${bestR.roi}</b>${cond}<br><span class="muted">Клік — ${bestR.target_kind === 'highway' ? 'розбудувати магістраль' : 'збудувати тракт'}</span>`;
         placeMapTip(tip, mx, my);
         return;
       }
@@ -1214,6 +2062,16 @@ function initMapEvents() {
         placeMapTip(tip, mx, my);
         return;
       }
+    }
+    let bestMkPin = null, bmkd = (14 / view.s) ** 2;
+    for (const mk of (DATA.markers || [])) {
+      const d = (mk.x - wx) ** 2 + (mk.y - wy) ** 2;
+      if (d < bmkd) { bmkd = d; bestMkPin = mk; }
+    }
+    if (bestMkPin) {
+      tip.innerHTML = `<b>${escHtml(bestMkPin.icon || '📍')} ${escHtml(bestMkPin.name)}</b><br><span class="muted">${escHtml(bestMkPin.type)}${bestMkPin.notes ? ' · ' + escHtml(bestMkPin.notes) : ''}</span>`;
+      placeMapTip(tip, mx, my);
+      return;
     }
     let best = null, bd = (14 / view.s) ** 2;
     for (const b of DATA.burgs) { const d = (b.x - wx)**2 + (b.y - wy)**2; if (d < bd) { bd = d; best = b; } }
@@ -1235,6 +2093,10 @@ function initMapEvents() {
   cv.addEventListener('click', e => {
     if (drag && drag.moved) return;
     const rc = cv.getBoundingClientRect(), wx = (e.clientX - rc.left - view.x) / view.s, wy = (e.clientY - rc.top - view.y) / view.s;
+    if (mapEditor.pickTarget || mapEditor.active) {
+      handleMapEditorClick(wx, wy);
+      return;
+    }
     const mode = document.getElementById('map-mode')?.value || 'political';
     const provs = DATA.provinces || [];
     if ((mode === 'provinces' || mode === 'loyalty') && provs.length) {
@@ -1277,21 +2139,39 @@ function initMapEvents() {
 }
 
 // ---------------- ГРАФІКИ
+let _svgGradSeq = 0;
 function svgMulti(series, label, fmt) {
   const valid = series.filter(s => s.pts && s.pts.length > 1);
-  if (!valid.length) return `<div class="muted">${escHtml(label)}: замало даних (зробіть кілька кроків)</div>`;
+  if (!valid.length) return `<div class="muted" style="padding:4px 0">${escHtml(label)}: замало даних (зробіть кілька кроків)</div>`;
   const all = valid.flatMap(s => s.pts.map(v => Number(v) || 0));
-  const W = 400, H = 70, pad = 6;
+  const W = 400, H = 74, pad = 6;
   const mn = Math.min(...all), mx = Math.max(...all), span = (mx - mn) || 1;
+  const gid = 'sg-' + (++_svgGradSeq);
+  const toXY = (pts) => pts.map((v, i) => [
+    i / Math.max(pts.length - 1, 1) * (W - 2 * pad) + pad,
+    H - pad - ((Number(v) || 0) - mn) / span * (H - 2 * pad)
+  ]);
+  const primaryPts = toXY(valid[0].pts);
+  const areaPts = `${pad.toFixed(1)},${(H - pad).toFixed(1)} ` +
+    primaryPts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') +
+    ` ${(W - pad).toFixed(1)},${(H - pad).toFixed(1)}`;
+  const areaFill = `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${valid[0].color}" stop-opacity="0.26"/><stop offset="100%" stop-color="${valid[0].color}" stop-opacity="0"/></linearGradient></defs>` +
+    `<polygon fill="url(#${gid})" points="${areaPts}"/>`;
+  const guides = [0.25, 0.5, 0.75].map(k =>
+    `<line x1="${pad}" y1="${(pad + k * (H - 2 * pad)).toFixed(1)}" x2="${W - pad}" y2="${(pad + k * (H - 2 * pad)).toFixed(1)}" stroke="rgba(231,222,200,0.06)" stroke-width="1"/>`
+  ).join('');
   const lines = valid.map(s => {
-    const d = s.pts.map((v, i) => `${(i / Math.max(s.pts.length - 1, 1) * (W - 2*pad) + pad).toFixed(1)},${(H - pad - ((Number(v)||0) - mn)/span * (H - 2*pad)).toFixed(1)}`).join(' ');
-    return `<polyline fill="none" stroke="${s.color}" stroke-width="2" points="${d}"/>`;
+    const coords = toXY(s.pts);
+    const d = coords.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    const last = coords[coords.length - 1];
+    return `<polyline fill="none" stroke="${s.color}" stroke-width="1.9" stroke-linejoin="round" points="${d}"/>` +
+      `<circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.8" fill="${s.color}"/>`;
   }).join('');
-  const legend = valid.map(s => `<span style="color:${s.color}">${escHtml(s.name || '')} ${fmt(s.pts[s.pts.length-1])}</span>`).join(', ');
+  const legend = valid.map(s => `<span style="color:${s.color}">${escHtml(s.name || '')} <b>${fmt(s.pts[s.pts.length-1])}</b></span>`).join(' · ');
   return `<div style="margin-bottom:10px;border-bottom:1px solid var(--rule);padding-bottom:8px">
-    <div style="font-size:12px;display:flex;justify-content:space-between;gap:8px"><span>${escHtml(label)}</span><span class="muted">${fmt(mn)} — ${fmt(mx)}</span></div>
-    <div style="font-size:11px;margin:2px 0">${legend}</div>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:54px;background:rgba(7,12,19,0.7);border:1px solid var(--rule)">${lines}</svg></div>`;
+    <div style="font-size:12px;display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-family:var(--serif);font-size:13px">${escHtml(label)}</span><span class="muted" style="font-size:11px;font-variant-numeric:tabular-nums">${fmt(mn)} — ${fmt(mx)}</span></div>
+    <div style="font-size:11px;margin:2px 0 4px">${legend}</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:58px;background:rgba(5,9,15,0.72);border:1px solid var(--rule);border-radius:3px">${areaFill}${guides}${lines}</svg></div>`;
 }
 function renderWorldCharts() {
   const h = DATA.history || [];
@@ -1344,18 +2224,24 @@ function renderProspectiveRoads() {
   const cnt = document.getElementById('prosp-cnt');
   if (cnt) cnt.textContent = list.length;
   if (!box) return;
-  box.innerHTML = list.map(r => `<div style="margin-bottom:7px;padding-bottom:6px;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;align-items:center;gap:8px">
+  box.innerHTML = list.map(r => {
+    const label = r.target_kind === 'highway' ? 'магістраль' : (r.kind === 'prospective' ? 'новий' : 'стежка');
+    const cond = (r.condition != null && r.condition < 95) ? ` · стан ${Math.round(r.condition)}%` : '';
+    return `<div class="road-row">
       <div>
-        <span class="tag ${r.kind === 'prospective' ? 'warn' : ''}">${r.kind === 'prospective' ? 'новий' : 'стежка'}</span>
-        <b>${escHtml(r.a_uk)} ↔ ${escHtml(r.b_uk)}</b> <span class="muted">(ROI ${r.roi})</span><br>
+        <span class="tag ${r.target_kind === 'highway' ? 'good' : (r.kind === 'prospective' ? 'warn' : '')}">${label}</span>
+        <b>${escHtml(r.a_uk)} ↔ ${escHtml(r.b_uk)}</b> <span class="muted">(ROI ${r.roi}${cond})</span><br>
         <span class="muted" style="font-size:11px">${escHtml((r.goods || []).join(', ') || 'баланс торгівлі')} · ${fmtN(r.dist)} км · ${fmtN(r.cost_zm)} зм</span>
       </div>
-      <button onclick="buildRoad(${jsArg(r.edge_index)})" title="${escHtml(r.action_uk)}">⚒ Збудувати</button>
-    </div>`).join('') || '<span class="muted">Усі перспективні напрямки вже розбудовані як тракти.</span>';
+      <button onclick="buildRoad(${jsArg(r.edge_index)}, ${jsArg(r.target_kind || null)})" title="${escHtml(r.action_uk)}">⚒ Збудувати</button>
+    </div>`;
+  }).join('') || '<span class="muted">Усі перспективні напрямки вже розбудовані до максимуму.</span>';
 }
 
-async function buildRoad(edgeIndex) {
-  const res = await api('/api/build_road', { edge_index: Number(edgeIndex) });
+async function buildRoad(edgeIndex, targetKind = null) {
+  const body = { edge_index: Number(edgeIndex) };
+  if (targetKind) body.target_kind = targetKind;
+  const res = await api('/api/build_road', body);
   if (res.error) { toast(res.error); return; }
   await refresh();
   toast(res.message || 'Тракт збудовано');
@@ -1406,7 +2292,7 @@ async function chooseEvent(uid, choiceId) {
 }
 function renderRecentJournal() {
   document.getElementById('recent-journal').innerHTML = DATA.journal.map(r =>
-    `<div style="padding:4px 0;border-bottom:1px solid var(--border)"><span class="tag">${escHtml(r.kind)}</span> <span class="muted">${r.m}/${r.y}</span> ${escHtml(r.text)}</div>`
+    `<div class="j-row"><span class="tag">${escHtml(r.kind)}</span> <span class="muted">${r.m}/${r.y}</span> ${escHtml(r.text)}</div>`
   ).join('');
 }
 
@@ -1430,27 +2316,58 @@ function renderStatesTable() {
       <td class="num">${s.food.toFixed(0)}%</td>
     </tr>`).join('');
 }
+const BUILDING_LABELS = {
+  granary: 'Зерносховище',
+  shipyard: 'Верф',
+  manufactory: 'Мануфактура',
+  mage_tower: 'Вежа магів',
+  hospital: 'Лікарня',
+  citadel_fort: 'Цитадель',
+  black_market: 'Чорний ринок',
+};
+async function buildCityStructureFromState(sid) {
+  const bid = document.getElementById('st-build-burg')?.value;
+  const btype = document.getElementById('st-build-kind')?.value;
+  if (!bid || !btype) { toast('Оберіть місто і споруду'); return; }
+  const res = await api('/api/build_structure', { burg_id: Number(bid), building_id: btype });
+  toast(res.message || res.error);
+  if (!res.error) { await refresh(); await openState(sid); }
+}
 async function openState(sid) {
   showTab('states');
   const d = await api('/api/state?id=' + sid);
   if (d.error) return;
   const s = d.summary;
   const box = document.getElementById('state-detail');
+  const r = d.ruler || {};
+  const dynParts = [];
+  if (r.dynasty) dynParts.push(`династія ${r.dynasty}`);
+  if (r.heir) {
+    const hn = typeof r.heir === 'object' ? (r.heir.name || '—') : r.heir;
+    const ha = typeof r.heir === 'object' ? r.heir.age : r.heir_age;
+    dynParts.push(`спадкоємець: ${hn}${ha != null ? ` (${ha} р.)` : ''}`);
+  }
+  if (r.consort_uk) dynParts.push(`шлюб: ${r.consort_uk}`);
+  if (r.regency) dynParts.push('регентство');
+  const dynTxt = dynParts.length ? `<br><span class="muted">${escHtml(dynParts.join(' · '))}</span>` : '';
+  const pactTxt = (d.pacts || []).length
+    ? `<p><b>Пакти:</b> ${d.pacts.map(p => `<span class="tag">${escHtml(PACT_LABELS[p.kind] || p.kind)}</span> ${escHtml(p.other_uk || (p.a === d.id ? p.b_uk : p.a_uk) || '')}`).join(', ')}</p>`
+    : '';
   box.innerHTML = `
     <h3><span>${escHtml(d.uk)} <span class="muted" style="font-size:12px">${escHtml(d.full_name)}</span></span>
       <button onclick="toggleStateEditor()" style="text-transform:none;font-weight:400">✏ Редагувати назву / лор (overrides.json)</button>
     </h3>
-    <div id="state-edit-form" style="display:none;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:10px">
+    <div id="state-edit-form" class="edit-panel" style="display:none">
       <div class="row"><label style="flex:1">Назва (укр.): <input id="ov-st-uk" value="${escHtml(d.uk)}" style="width:100%"></label>
-      <label style="flex:1">Правитель: <input id="ov-st-ruler" value="${escHtml(d.ruler.name)}" style="width:100%"></label></div>
+      <label style="flex:1">Правитель: <input id="ov-st-ruler" value="${escHtml(r.name || '')}" style="width:100%"></label></div>
       <div class="row"><label style="flex:1">Валюта: <input id="ov-st-coins" value="${escHtml(d.coins)}" style="width:100%"></label>
       <label style="flex:1">Устрій: <input id="ov-st-gov" value="${escHtml(d.gov)}" style="width:100%"></label></div>
-      <div class="row"><label style="width:100%">Примітка / лор:<textarea id="ov-st-lore" rows="2" style="width:100%;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px">${escHtml(d.lore || '')}</textarea></label></div>
+      <div class="row"><label style="width:100%">Примітка / лор:<textarea id="ov-st-lore" rows="2" style="width:100%">${escHtml(d.lore || '')}</textarea></label></div>
       <div class="row" style="margin-bottom:0"><button class="primary" onclick="saveStateOverride(${jsArg(d.id)})">Зберегти в overrides.json</button><button onclick="toggleStateEditor()">Скасувати</button></div>
     </div>
     <p>${escHtml(d.cont)} · ${escHtml(d.gov)} · ${escHtml(d.culture)} / ${escHtml(d.religion)} · Валюта: <b>${escHtml(d.coins)}</b></p>
     ${d.lore?`<p class="muted">${escHtml(d.lore)}</p>`:''}
-    <p><b>Правитель:</b> ${escHtml(d.ruler.name)} ${d.ruler.age?`(${d.ruler.age} р.)`:''} — ${escHtml(d.ruler_traits.join(', '))}</p>
+    <p><b>Правитель:</b> ${escHtml(r.name || '—')} ${r.age?`(${r.age} р.)`:''} — ${escHtml((d.ruler_traits || []).join(', '))}${dynTxt}</p>
     <div class="grid g3" style="margin:10px 0">
       <div class="pill">Населення: <b>${fmtN(s.pop)}</b></div>
       <div class="pill">ВВП/міс: <b>${fmtN(s.gdp)}</b></div>
@@ -1460,6 +2377,7 @@ async function openState(sid) {
       <div class="pill">Армія (сила): <b>${fmtN(s.power)}</b></div>
     </div>
     <p><b>Склад армії:</b> ${Object.entries(d.army).map(([u,n])=>`${escHtml(u)}: ${n}`).join(', ')} ${d.mercs.length?(' | Найманці: '+d.mercs.map(escHtml).join(', ')):''}</p>
+    ${pactTxt}
     <p><b>Вороги:</b> ${d.worst.slice(0,4).map(x=>`<a class="link" onclick="openState(${jsArg(x.id)})">${escHtml(x.uk)}</a> (${x.score})`).join(', ')}</p>
     <p><b>Друзі:</b> ${d.best.slice(0,4).map(x=>`<a class="link" onclick="openState(${jsArg(x.id)})">${escHtml(x.uk)}</a> (${x.score})`).join(', ')}</p>
     <h4 style="margin:10px 0 6px;color:var(--accent)">Провінції та намісники (${(d.provinces || []).length})</h4>
@@ -1471,9 +2389,19 @@ async function openState(sid) {
           : (!p.is_core ? ` <span class="tag" style="color:#d29922">приєднана</span>` : ''));
         return `<tr><td><a class="link" onclick="openProvince(${jsArg(p.id)})">${escHtml(p.uk)}</a>${stBadge}</td><td>${escHtml(p.governor)}</td><td class="num" style="color:${lCol}"><b>${p.loyalty}%</b></td><td class="muted">${escHtml(p.specialty || '')}</td></tr>`;
       }).join('')}</tbody></table></div>
-    <h4 style="margin:10px 0 6px;color:var(--accent)">Найбільші міста</h4>
-    <div class="scroll" style="max-height:180px"><table><thead><tr><th>Місто</th><th class="num">Насел.</th><th>Ринок</th></tr></thead>
-      <tbody>${d.cities.map(c=>`<tr><td>${escHtml(c.uk)} ${c.capital?'★':''}${c.port?'⚓':''} <a class="link" onclick="renameBurgPrompt(${jsArg(c.id)}, ${jsArg(c.uk)}, ${jsArg(d.id)})" title="Перейменувати">✏</a></td><td class="num">${fmtN(c.pop)}</td><td><a class="link" onclick="openMarket(${jsArg(c.market_id)})">${escHtml(c.market_uk)}</a></td></tr>`).join('')}</tbody></table></div>
+    <h4 style="margin:10px 0 6px;color:var(--accent)">Найбільші міста та споруди</h4>
+    <div class="row" style="margin-bottom:6px">
+      <select id="st-build-burg" style="flex:1">${d.cities.map(c=>`<option value="${c.id}">${escHtml(c.uk)}</option>`).join('')}</select>
+      <select id="st-build-kind" style="flex:1">
+        <option value="granary">Зерносховище</option><option value="shipyard">Верф</option>
+        <option value="manufactory">Мануфактура</option><option value="mage_tower">Вежа магів</option>
+        <option value="hospital">Лікарня</option><option value="citadel_fort">Цитадель</option>
+        <option value="black_market">Чорний ринок</option>
+      </select>
+      <button class="primary" onclick="buildCityStructureFromState(${jsArg(d.id)})">🏗 Збудувати</button>
+    </div>
+    <div class="scroll" style="max-height:180px"><table><thead><tr><th>Місто</th><th class="num">Насел.</th><th>Споруди</th><th>Ринок</th></tr></thead>
+      <tbody>${d.cities.map(c=>`<tr><td>${escHtml(c.uk)} ${c.capital?'★':''}${c.port?'⚓':''} <a class="link" onclick="renameBurgPrompt(${jsArg(c.id)}, ${jsArg(c.uk)}, ${jsArg(d.id)})" title="Перейменувати">✏</a></td><td class="num">${fmtN(c.pop)}</td><td class="muted" style="font-size:11px">${(c.buildings || []).map(b => escHtml(BUILDING_LABELS[b] || b)).join(', ') || '—'}</td><td><a class="link" onclick="openMarket(${jsArg(c.market_id)})">${escHtml(c.market_uk)}</a></td></tr>`).join('')}</tbody></table></div>
     <h4 style="margin:10px 0 6px;color:var(--accent)">Хроніка</h4>
     <div class="scroll" style="max-height:160px">${d.journal.map(r=>`<div><span class="muted">${r.m}/${r.y}</span> ${escHtml(r.text)}</div>`).join('')}</div>`;
 }
@@ -1502,7 +2430,7 @@ async function openProvince(pid) {
       </div>
       <button onclick="toggleProvEditor()">✏ Редагувати (overrides.json)</button>
     </div>
-    <div id="prov-edit-form" style="display:none;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px;margin-bottom:10px">
+    <div id="prov-edit-form" class="edit-panel" style="display:none">
       <div class="row">
         <label style="flex:1">Назва (укр.): <input id="ov-pr-uk" value="${escHtml(d.uk)}" style="width:100%"></label>
         <label style="flex:1">Намісник: <input id="ov-pr-gov" value="${escHtml(gov.name || '')}" style="width:100%"></label>
@@ -1511,7 +2439,7 @@ async function openProvince(pid) {
         <label style="flex:1">Лояльність (0–100): <input id="ov-pr-loy" type="number" min="0" max="100" value="${gov.loyalty ?? 70}" style="width:100%"></label>
         <label style="flex:2">Спеціалізація: <input id="ov-pr-spec" value="${escHtml(d.specialty || '')}" style="width:100%"></label>
       </div>
-      <div class="row"><label style="width:100%">Лор / примітка:<textarea id="ov-pr-lore" rows="2" style="width:100%;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px">${escHtml(d.lore || '')}</textarea></label></div>
+      <div class="row"><label style="width:100%">Лор / примітка:<textarea id="ov-pr-lore" rows="2" style="width:100%">${escHtml(d.lore || '')}</textarea></label></div>
       <div class="row" style="margin-bottom:0"><button class="primary" onclick="saveProvOverride(${jsArg(d.id)})">Зберегти в overrides.json</button><button onclick="toggleProvEditor()">Скасувати</button></div>
     </div>
     <div class="grid g3" style="margin:8px 0">
@@ -1621,11 +2549,19 @@ async function loadMarket(mid) {
 }
 
 // ---------------- ВІЙНИ, ПОХІД І ГІЛЬДІЇ
+const PACT_LABELS = {
+  alliance: '🤝 Оборонний союз',
+  trade_pact: '⚖ Торговий пакт',
+  embargo: '⛔ Ембарго',
+};
 function renderWarsAndCrusade() {
   if (!DATA) return;
   document.getElementById('wars-list').innerHTML = DATA.wars.length ? DATA.wars.map(wr => `
-    <div class="card" style="margin-bottom:8px;background:var(--card)">
-      <div style="display:flex;justify-content:space-between"><b>${escHtml(wr.name)}</b><button class="danger" onclick="gmPeace(${jsArg(wr.id)})">Укласти мир</button></div>
+    <div class="war-card">
+      <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:center">
+        <b>${escHtml(wr.name)}</b>
+        <span><button class="primary" onclick="openPeaceModal(${jsArg(wr.id)})">Мирний трактат…</button> <button class="danger" onclick="gmPeace(${jsArg(wr.id)})">Швидкий мир</button></span>
+      </div>
       <div class="muted">З ${escHtml(wr.since)} · Рахунок: <b>${wr.score > 0 ? '+' : ''}${wr.score}</b> · Взято міст: ${wr.captured.length}</div>
       <div>Агресори: ${wr.attackers.map(x=>escHtml(x.uk)).join(', ')} ↔ Захисники: ${wr.defenders.map(x=>escHtml(x.uk)).join(', ')}</div>
     </div>`).join('') : '<p class="muted">На світі панує мир.</p>';
@@ -1636,15 +2572,119 @@ function renderWarsAndCrusade() {
        <p>Фаза: <span class="tag warn">${escHtml(cr.phase)}</span> · Готовність постачання: <b>${cr.progress}%</b> · Результат: <b>${escHtml(cr.result || 'триває')}</b></p>
        <p class="muted">Спонсори: ${cr.sponsors.map(escHtml).join(', ')}</p>`;
 }
+async function loadDiplomacy() {
+  const box = document.getElementById('diplomacy-box');
+  if (!box) return;
+  const d = await api('/api/diplomacy');
+  if (d.error) { box.innerHTML = `<p style="color:var(--bad)">${escHtml(d.error)}</p>`; return; }
+  window._diplomacy = d;
+  const pacts = d.pacts || [];
+  const factions = d.factions || [];
+  const dynasties = d.dynasties || [];
+  let html = `<h4 style="margin:8px 0 4px;color:var(--accent)">Активні пакти (${pacts.length})</h4>`;
+  html += pacts.length ? `<div class="scroll" style="max-height:220px">` + pacts.map(p => {
+    const sinceTxt = p.since || (p.since_month ? `${p.since_month}/${p.since_year}` : '');
+    return `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);gap:6px">
+      <span><span class="tag">${escHtml(PACT_LABELS[p.kind] || p.kind)}</span> <b>${escHtml(p.a_uk)}</b> ↔ <b>${escHtml(p.b_uk)}</b> <span class="muted">(${escHtml(sinceTxt)})</span></span>
+      <button onclick="pactAction(false, ${jsArg(p.a)}, ${jsArg(p.b)}, ${jsArg(p.kind)})">Розірвати</button>
+    </div>`;
+  }).join('') + `</div>` : '<p class="muted">Офіційних союзів, торгових угод чи ембарго немає.</p>';
+
+  html += `<h4 style="margin:10px 0 4px;color:var(--accent)">Фракції нелояльних намісників (${factions.length})</h4>`;
+  html += factions.length ? `<div class="scroll" style="max-height:240px">` + factions.map(f => {
+    const pwr = Math.round((f.power_share != null ? f.power_share * 100 : (f.power ?? 0)));
+    const ready = f.ultimatum_readiness != null ? `готовність ультиматуму ${Math.round(f.ultimatum_readiness)}%` : (f.demand || 'вимагають автономії');
+    return `
+    <div class="quest-card">
+      <div><span class="tag bad">Фракція · сила ${fmtN(pwr)}%</span> <b>${escHtml(f.name || f.title || f.kind || 'Заколот')}</b> (${escHtml(f.state_uk || '')})</div>
+      <div class="muted" style="font-size:12px">${escHtml(ready)}</div>
+      <div class="action-bar">
+        <button onclick="resolveFaction(${jsArg(f.id)}, 'concede_tax')">Поступка</button>
+        <button onclick="resolveFaction(${jsArg(f.id)}, 'autonomy')">Автономія</button>
+        <button onclick="resolveFaction(${jsArg(f.id)}, 'bribe')">Підкуп</button>
+        <button class="danger" onclick="resolveFaction(${jsArg(f.id)}, 'crush')">Придушити</button>
+      </div>
+    </div>`;
+  }).join('') + `</div>` : '<p class="muted">Провінційні фракції зараз спокійні.</p>';
+
+  if (dynasties.length) {
+    html += `<h4 style="margin:10px 0 4px;color:var(--accent)">Династії та спадкоємці</h4>
+      <div class="scroll" style="max-height:200px"><table><thead><tr><th>Держава</th><th>Династія</th><th>Правитель</th><th>Спадкоємець</th></tr></thead><tbody>
+      ${dynasties.map(dy => `<tr>
+        <td><a class="link" onclick="openState(${jsArg(dy.state_id ?? dy.id)})">${escHtml(dy.state_uk)}</a></td>
+        <td>${escHtml(dy.dynasty || '—')}</td>
+        <td>${escHtml(dy.ruler || '—')}${dy.age ? ` (${dy.age} р.)` : ''}${dy.regency ? ' <span class="tag warn">регентство</span>' : ''}</td>
+        <td>${dy.heir ? `${escHtml(dy.heir)}${dy.heir_age != null ? ` (${dy.heir_age} р.)` : ''}` : '<span class="muted">немає</span>'}${dy.consort_uk ? ` <span class="muted">· шлюб: ${escHtml(dy.consort_uk)}</span>` : ''}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+  box.innerHTML = html;
+}
+async function pactAction(active, aOverride = null, bOverride = null, kindOverride = null) {
+  const a = aOverride != null ? aOverride : document.getElementById('pact-a')?.value;
+  const b = bOverride != null ? bOverride : document.getElementById('pact-b')?.value;
+  const kind = kindOverride != null ? kindOverride : document.getElementById('pact-kind')?.value;
+  if (!a || !b) { toast('Оберіть дві держави'); return; }
+  const res = await api('/api/pact', { a: Number(a), b: Number(b), kind, active: Boolean(active) });
+  toast(res.message || res.error);
+  if (!res.error) { await refresh(); await loadDiplomacy(); }
+}
+async function resolveFaction(fid, action) {
+  const res = await api('/api/resolve_faction', { faction_id: fid, action });
+  toast(res.message || res.error);
+  if (!res.error) { await refresh(); await loadDiplomacy(); }
+}
+function closePeaceModal() {
+  const m = document.getElementById('peace-modal');
+  if (m) m.style.display = 'none';
+}
+async function openPeaceModal(wid) {
+  window._peaceWarId = wid;
+  const modal = document.getElementById('peace-modal');
+  const title = document.getElementById('peace-modal-title');
+  const sum = document.getElementById('peace-war-summary');
+  const annexBox = document.getElementById('peace-annex-box');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  annexBox.innerHTML = '<p class="muted">Завантаження умов…</p>';
+  const dip = await api('/api/diplomacy');
+  const war = (dip.wars || []).find(w => String(w.id) === String(wid))
+    || (DATA?.wars || []).find(w => String(w.id) === String(wid));
+  if (title) title.textContent = war ? `Мирний трактат: ${war.name}` : 'Мирний трактат';
+  if (sum) sum.textContent = war ? `Рахунок війни: ${war.score > 0 ? '+' : ''}${war.score}` : '';
+  const occ = war?.occupied_provs || [];
+  annexBox.innerHTML = occ.length ? occ.map(p =>
+    `<div style="padding:3px 0"><label><input type="checkbox" class="peace-annex-cb" value="${p.id}" checked> <b>${escHtml(p.uk)}</b> (${escHtml(p.owner_uk)} → ${escHtml(p.occ_uk)})</label></div>`
+  ).join('') : '<p class="muted">Окупованих провінцій для анексії немає.</p>';
+  document.getElementById('peace-rep').value = 15;
+  document.getElementById('peace-rep-val').textContent = '15%';
+  document.getElementById('peace-vassal').checked = false;
+  document.getElementById('peace-truce').value = 36;
+}
+async function submitPeaceModal(mode) {
+  const wid = window._peaceWarId;
+  if (wid == null) return;
+  const annex = Array.from(document.querySelectorAll('#peace-annex-box .peace-annex-cb:checked')).map(el => Number(el.value));
+  const rep = Number(document.getElementById('peace-rep')?.value || 0);
+  const vassalize = Boolean(document.getElementById('peace-vassal')?.checked);
+  const truce = Number(document.getElementById('peace-truce')?.value || 36);
+  const terms = mode === 'white_peace'
+    ? { mode: 'white_peace', truce_months: truce }
+    : { mode: 'custom', annex_provs: annex, reparations_pct: rep, vassalize, truce_months: truce };
+  const res = await api('/api/peace', { war_id: wid, terms });
+  closePeaceModal();
+  toast(res.message || res.error);
+  if (!res.error) { await refresh(); await loadDiplomacy(); }
+}
 async function loadGuilds() {
   const d = await api('/api/guilds');
   document.getElementById('guilds-box').innerHTML = `
     <h4 style="color:var(--accent);margin-top:0">Гільдії та ордени</h4>
-    <table><thead><tr><th>Назва</th><th>Тип</th><th>База</th><th class="num">Капітал</th><th>Монополії</th></tr></thead>
-    <tbody>${d.guilds.map(g=>`<tr><td><b>${escHtml(g.name)}</b><div class="muted" style="font-size:11px">${escHtml(g.note)}</div></td><td>${escHtml(g.kind)}</td><td>${escHtml(g.burg)} (${escHtml(g.state)})</td><td class="num">${fmtN(g.wealth)}</td><td>${g.goods.map(escHtml).join(', ')}</td></tr>`).join('')}</tbody></table>
-    <h4 style="color:var(--accent)">Найманці</h4>
-    <ul>${d.mercs.map(m=>`<li><b>${escHtml(m.name)}</b> (${m.size} ${escHtml(m.unit)}) — база: ${escHtml(m.home)}, контракт: <b>${escHtml(m.employer)}</b></li>`).join('')}</ul>
-    <h4 style="color:var(--accent)">Лицарські ордени</h4>
+    <div class="scroll" style="max-height:420px"><table><thead><tr><th>Назва</th><th>Тип</th><th>База</th><th class="num">Капітал</th><th>Монополії</th></tr></thead>
+    <tbody>${d.guilds.map(g=>`<tr><td><b>${escHtml(g.name)}</b><div class="muted" style="font-size:11px">${escHtml(g.note)}</div></td><td>${escHtml(g.kind)}</td><td>${escHtml(g.burg)} (${escHtml(g.state)})</td><td class="num">${fmtN(g.wealth)}</td><td>${g.goods.map(escHtml).join(', ')}</td></tr>`).join('')}</tbody></table></div>
+    <h4 style="color:var(--accent);margin-top:14px">Найманці</h4>
+    <ul style="margin:6px 0;padding-left:18px">${d.mercs.map(m=>`<li><b>${escHtml(m.name)}</b> (${m.size} ${escHtml(m.unit)}) — база: ${escHtml(m.home)}, контракт: <b>${escHtml(m.employer)}</b></li>`).join('')}</ul>
+    <h4 style="color:var(--accent);margin-top:12px">Лицарські ордени</h4>
     <ul>${d.orders.map(o=>`<li><b>${escHtml(o.name)}</b> (${o.strength} ${escHtml(o.unit)}) — ${escHtml(o.state)}</li>`).join('')}</ul>`;
 }
 
@@ -1656,9 +2696,13 @@ function populateSelects(force) {
     ev.innerHTML = DATA.event_defs.map(e => `<option value="${escHtml(e.key)}" data-scope="${escHtml(e.scope)}">${escHtml(e.title)} (${escHtml(e.scope)})</option>`).join('');
   }
   const opts = DATA.states.slice().sort((a,b)=>a.uk.localeCompare(b.uk)).map(s=>`<option value="${s.id}">${escHtml(s.uk)}</option>`).join('');
-  for (const id of ['gm-war-a', 'gm-war-b', 'gm-st-id']) {
+  for (const id of ['gm-war-a', 'gm-war-b', 'gm-st-id', 'pact-a', 'pact-b']) {
     const el = document.getElementById(id);
-    if (force || !el.options.length) el.innerHTML = opts;
+    if (!el) continue;
+    if (force || !el.options.length) {
+      el.innerHTML = opts;
+      if ((id === 'pact-b' || id === 'gm-war-b') && el.options.length > 1) el.selectedIndex = 1;
+    }
   }
   const npcSel = document.getElementById('npc-state');
   if (npcSel && (force || !npcSel.options.length)) {
@@ -1834,7 +2878,7 @@ async function loadJournal() {
   const k = document.getElementById('j-kind').value, q = document.getElementById('j-q').value;
   const res = await api(`/api/journal?kind=${encodeURIComponent(k)}&q=${encodeURIComponent(q)}`);
   document.getElementById('journal-full').innerHTML = res.rows.map(r =>
-    `<div style="padding:4px 0;border-bottom:1px solid var(--border)"><span class="tag">${escHtml(r.kind)}</span> <span class="muted">${r.m}/${r.y}</span> ${escHtml(r.text)}</div>`
+    `<div class="j-row"><span class="tag">${escHtml(r.kind)}</span> <span class="muted">${r.m}/${r.y}</span> ${escHtml(r.text)}</div>`
   ).join('');
 }
 
@@ -1849,8 +2893,11 @@ function initDndTab() {
     fillCitySelect('dnd-retail-burg', '');
     fillCitySelect('rt-from', '');
     fillCitySelect('rt-to', '');
+    fillCitySelect('party-dest', '');
     if (window._dndSortedBurgs.length > 1) {
       document.getElementById('rt-to').value = window._dndSortedBurgs[1].id;
+      const pd = document.getElementById('party-dest');
+      if (pd) pd.value = window._dndSortedBurgs[1].id;
     }
     const qSel = document.getElementById('dnd-quest-state');
     qSel.innerHTML = '<option value="">Усі держави</option>' +
@@ -1861,12 +2908,14 @@ function initDndTab() {
   if (rb) loadRetail(rb);
   const shopSel = document.getElementById('shop-burg');
   if (shopSel && !shopSel.value && rb) shopSel.value = rb;
+  loadParty();
   loadShopItems();
   renderQuestBoard();
   loadNpcBoard();
 }
 function fillCitySelect(selId, q) {
   const sel = document.getElementById(selId);
+  if (!sel || !window._dndSortedBurgs) return;
   const prev = sel.value;
   const ql = (q || '').toLowerCase();
   const list = ql ? window._dndSortedBurgs.filter(b => b.raw.includes(ql) || b.label.toLowerCase().includes(ql)) : window._dndSortedBurgs;
@@ -1886,11 +2935,15 @@ async function loadRetail(bid) {
   const prev = catSel.value;
   catSel.innerHTML = '<option value="">Усі категорії</option>' + d.categories.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
   if (d.categories.includes(prev)) catSel.value = prev;
-  const m = d.modifiers;
+  const m = d.modifiers || {};
   const flags = [`${d.state_uk}`, `податок ${m.tax_pct}%`, `їжа ${m.food_index}x`];
   if (m.is_capital) flags.push('столиця (+6%)');
   if (m.in_war) flags.push('війна (зброя +20%)');
   if (m.black_rust) flags.push('⚠ Чорна Іржа (+65%)');
+  if (m.black_market) flags.push('🕵 Чорний ринок');
+  if (m.mage_tower) flags.push('🔮 Вежа магів (-15% магія)');
+  if (m.party_workshop) flags.push('⚒ Майстерня загону (-15%)');
+  if (m.party_rep) flags.push(`репутація ${m.party_rep > 0 ? '+' : ''}${m.party_rep}`);
   document.getElementById('dnd-retail-mods').textContent = flags.join(' · ');
   renderRetailTable();
 }
@@ -1901,7 +2954,8 @@ function renderRetailTable() {
   const rows = d.items.filter(it => !cat || it.cat === cat);
   document.getElementById('dnd-retail-tbody').innerHTML = rows.map(it => {
     const cls = it.pct >= 210 ? 'bad' : it.pct >= 140 ? 'warn' : it.pct <= 75 ? 'good' : '';
-    return `<tr><td><b>${escHtml(it.name)}</b></td><td class="muted">${escHtml(it.cat)}</td><td class="num"><b>${escHtml(it.coins)}</b></td><td class="num">${it.pct}%</td><td><span class="tag ${cls}">${escHtml(it.status)}</span></td></tr>`;
+    const bmk = it.cat === 'Чорний ринок' ? ' <span class="tag bad">тіньовий</span>' : '';
+    return `<tr><td><b>${escHtml(it.name)}</b>${bmk}</td><td class="muted">${escHtml(it.cat)}</td><td class="num"><b>${escHtml(it.coins)}</b></td><td class="num">${it.pct}%</td><td><span class="tag ${cls}">${escHtml(it.status)}</span></td></tr>`;
   }).join('');
 }
 async function renameSelectedRetailCity() {
@@ -2055,6 +3109,105 @@ async function generateNpc() {
   if (!res.error) await loadNpcBoard();
 }
 
+// ---------------- ЗАГІН ГРАВЦІВ (D&D ПАРТІЯ)
+function renderPartyScene(scene) {
+  const box = document.getElementById('party-scene-box');
+  if (!box) return;
+  if (!scene) {
+    box.innerHTML = 'Натисніть «🎭 Сцена» для миттєвої ігрової заготовки.';
+    return;
+  }
+  const rows = (scene.checks || scene.details || scene.bullets || []).map(x => `<li>${escHtml(x)}</li>`).join('');
+  const npcTxt = scene.npc ? `<div class="muted" style="font-size:11px">NPC: <b>${escHtml(scene.npc.name || '')}</b> (${escHtml(scene.npc.role || '')})${scene.npc.hook ? ` — ${escHtml(scene.npc.hook)}` : ''}</div>` : '';
+  const hooks = (scene.hooks || []).map(x => `<div class="muted" style="font-size:11px">• ${escHtml(typeof x === 'string' ? x : `${x.title || ''} (${x.reward || '—'})`)}</div>`).join('');
+  box.innerHTML = `<div class="scene-box">
+    <b>${escHtml(scene.title || 'Ігрова сцена')}</b>
+    ${(scene.location || scene.burg_uk) ? `<span class="chip">${escHtml(scene.location || `${scene.burg_uk} (${scene.state_uk || ''})`)}</span>` : ''}
+    ${scene.atmosphere ? `<div style="margin:4px 0">${escHtml(scene.atmosphere)}</div>` : ''}
+    ${rows ? `<ul style="margin:4px 0 4px 16px;padding:0">${rows}</ul>` : ''}
+    ${scene.complication ? `<div><b>Ускладнення:</b> ${escHtml(scene.complication)}</div>` : ''}
+    ${scene.hook ? `<div><b>Зачіпка:</b> ${escHtml(scene.hook)}</div>` : ''}
+    ${npcTxt}
+    ${hooks}
+  </div>`;
+}
+async function loadParty() {
+  const card = document.getElementById('party-card');
+  if (!card) return;
+  const d = await api('/api/party');
+  if (d.error) return;
+  window._partyData = d;
+  const p = d.party || {};
+  const ni = document.getElementById('party-name-in');
+  const li = document.getElementById('party-lvl-in');
+  const mi = document.getElementById('party-mode');
+  if (ni && document.activeElement !== ni) ni.value = p.name || '';
+  if (li && document.activeElement !== li) li.value = p.level ?? 3;
+  if (mi && p.mode) mi.value = p.mode;
+  const loc = document.getElementById('pt-loc');
+  if (loc) loc.textContent = `${d.burg_uk || '—'} (${d.state_uk || '—'})`;
+  const gEl = document.getElementById('pt-gold');
+  if (gEl) gEl.textContent = `${fmtN(p.gold_zm ?? 0)} зм`;
+  const sEl = document.getElementById('pt-sup');
+  if (sEl) sEl.textContent = `${p.supplies_days ?? 0} дн.`;
+  const assets = p.assets || [];
+  const acEl = document.getElementById('pt-assets-cnt');
+  if (acEl) acEl.textContent = String(assets.length);
+  const alEl = document.getElementById('party-assets-list');
+  if (alEl) {
+    const repsMap = (p.reputation && p.reputation.states) || p.rep_states || {};
+    const reps = Object.entries(repsMap).filter(([, v]) => Math.abs(Number(v)) > 0);
+    const repTxt = reps.length
+      ? '<div style="margin-top:4px">Репутація: ' + reps.slice(0, 5).map(([sid, v]) => {
+        const st = DATA?.states?.find(x => String(x.id) === String(sid));
+        return `<span class="chip">${escHtml(st ? st.uk : ('Держава #' + sid))}: ${v > 0 ? '+' : ''}${v}</span>`;
+      }).join(' ') + '</div>'
+      : '';
+    alEl.innerHTML = (assets.length
+      ? assets.map(a => `<span class="chip">${escHtml(a.name || a.kind)} (+${a.income_zm ?? 0} зм/міс)</span>`).join(' ')
+      : 'Власних активів поки немає.') + repTxt;
+  }
+}
+async function savePartyMeta() {
+  const name = document.getElementById('party-name-in')?.value?.trim();
+  const level = Number(document.getElementById('party-lvl-in')?.value) || 1;
+  const mode = document.getElementById('party-mode')?.value || 'foot';
+  const res = await api('/api/party_update', { name, level, mode });
+  toast(res.error || 'Дані загону оновлено');
+  if (!res.error) { await loadParty(); await refresh(); }
+}
+async function partyQuickAdd(goldDelta, supDelta) {
+  const res = await api('/api/party_update', { gold_delta: goldDelta, supplies_delta: supDelta });
+  toast(res.error || `Оновлено: +${goldDelta} зм, +${supDelta} дн. припасів`);
+  if (!res.error) { await loadParty(); await refresh(); }
+}
+async function partyMove() {
+  const toId = document.getElementById('party-dest')?.value;
+  const mode = document.getElementById('party-mode')?.value || 'foot';
+  if (!toId) { toast('Оберіть місто призначення'); return; }
+  const res = await api('/api/party_move', { to_burg_id: Number(toId), mode, consume_supplies: true });
+  if (res.error) { toast(res.error); return; }
+  if (res.route) window._activeRoute = res.route;
+  if (res.scene) renderPartyScene(res.scene);
+  toast(res.message || 'Загін вирушив у дорогу');
+  await refresh();
+  await loadParty();
+}
+async function buyPartyAsset() {
+  const kind = document.getElementById('party-asset-kind')?.value;
+  const bid = window._partyData?.party?.burg_id ?? document.getElementById('dnd-retail-burg')?.value;
+  const res = await api('/api/party_asset', { kind, burg_id: bid != null ? Number(bid) : null });
+  toast(res.message || res.error);
+  if (!res.error) { await loadParty(); await refresh(); }
+}
+async function genPartyScene() {
+  const kind = document.getElementById('party-scene-kind')?.value || 'auto';
+  const bid = window._partyData?.party?.burg_id ?? document.getElementById('dnd-retail-burg')?.value;
+  const res = await api('/api/party_scene', { burg_id: bid != null ? Number(bid) : null, kind });
+  if (res.error) { toast(res.error); return; }
+  renderPartyScene(res.scene || res);
+}
+
 async function forkWorld() {
   const name = document.getElementById('slot-name').value.trim();
   const res = await api('/api/fork', { name });
@@ -2103,6 +3256,844 @@ async function deleteSlot(id) {
   await refresh();
 }
 
+// ---------------- КОНСТРУКТОР КАРТ ТА ВЛАСНИХ ДАНИХ
+function toggleMapEditor(forceState) {
+  mapEditor.active = forceState !== undefined ? Boolean(forceState) : !mapEditor.active;
+  const bar = document.getElementById('map-editor-bar');
+  const btn = document.getElementById('btn-map-edit');
+  if (bar) bar.style.display = mapEditor.active ? 'block' : 'none';
+  if (btn) btn.classList.toggle('primary', mapEditor.active);
+  if (!mapEditor.active) {
+    mapEditor.movingBurg = null;
+    mapEditor.routeFirstBurg = null;
+    mapEditor.polyPts = [];
+  } else {
+    populateMapEditorStates();
+    setMapTool(document.getElementById('me-tool')?.value || 'select');
+  }
+  drawMap();
+}
+function populateMapEditorStates() {
+  const sel = document.getElementById('me-state');
+  if (!sel || !DATA) return;
+  const prev = sel.value;
+  sel.innerHTML = DATA.states.map(s => `<option value="${s.id}">${escHtml(s.uk)}</option>`).join('');
+  if (prev && DATA.states.some(s => String(s.id) === String(prev))) sel.value = prev;
+}
+function setMapTool(tool) {
+  mapEditor.tool = tool;
+  mapEditor.movingBurg = null;
+  mapEditor.routeFirstBurg = null;
+  mapEditor.polyPts = [];
+  const isPoly = tool === 'draw_land' || tool === 'draw_lake' || tool === 'draw_river';
+  const mkSel = document.getElementById('me-marker-type');
+  const stSel = document.getElementById('me-state');
+  const fBtn = document.getElementById('me-finish-poly');
+  const cBtn = document.getElementById('me-cancel-poly');
+  if (mkSel) mkSel.style.display = tool === 'add_marker' ? '' : 'none';
+  if (stSel) stSel.style.display = tool === 'add_burg' ? '' : 'none';
+  if (fBtn) fBtn.style.display = isPoly ? '' : 'none';
+  if (cBtn) cBtn.style.display = isPoly ? '' : 'none';
+  const hints = {
+    select: 'Клік на місто — обрати/перемістити (другий клік ставить у нову точку)',
+    add_burg: 'Клікніть у будь-якому місці карти, щоб заснувати нове місто',
+    add_marker: 'Клікніть по карті, щоб додати маркер локації',
+    add_route: 'Клікніть на перше місто, потім на друге місто для шляху',
+    draw_land: 'Клікайте вершини суходолу/острова, потім натисніть «Завершити контур»',
+    draw_lake: 'Клікайте вершини озера, потім натисніть «Завершити контур»',
+    draw_river: 'Клікайте точки русла річки, потім натисніть «Завершити контур»',
+  };
+  const h = document.getElementById('me-hint');
+  if (h) h.textContent = hints[tool] || '';
+  drawMap();
+}
+function startMapDrawing(tool) {
+  showTab('overview');
+  toggleMapEditor(true);
+  const sel = document.getElementById('me-tool');
+  if (sel) sel.value = tool;
+  setMapTool(tool);
+  toast('Клікайте по карті для створення контуру та натисніть «✓ Завершити контур»');
+}
+function cancelMapPolygon() {
+  mapEditor.polyPts = [];
+  drawMap();
+}
+async function finishMapPolygon() {
+  const tool = mapEditor.tool;
+  const minPts = tool === 'draw_river' ? 2 : 3;
+  if (mapEditor.polyPts.length < minPts) {
+    toast(`Додайте щонайменше ${minPts} точки на карті`);
+    return;
+  }
+  const action = tool === 'draw_land' ? 'add_land' : (tool === 'draw_lake' ? 'add_lake' : 'add_river');
+  const res = await api('/api/world_entity', { kind: 'terrain', action, data: { pts: mapEditor.polyPts } });
+  toast(res.message || res.error);
+  mapEditor.polyPts = [];
+  if (!res.error) {
+    GEO.ready = false;
+    await refresh();
+  }
+}
+async function clearCustomTerrain(layer) {
+  const res = await api('/api/world_entity', { kind: 'terrain', action: 'clear', data: { layer } });
+  toast(res.message || res.error);
+  if (!res.error) {
+    GEO.ready = false;
+    await refresh();
+  }
+}
+function pickCoordsOnMap(targetPrefix) {
+  mapEditor.pickTarget = targetPrefix;
+  showTab('overview');
+  toast('Клікніть по потрібній точці на карті, щоб підставити координати X / Y');
+}
+async function handleMapEditorClick(wx, wy) {
+  const x = Math.round(wx), y = Math.round(wy);
+  if (mapEditor.pickTarget) {
+    const pfx = mapEditor.pickTarget;
+    mapEditor.pickTarget = null;
+    const xEl = document.getElementById(pfx + '-x');
+    const yEl = document.getElementById(pfx + '-y');
+    if (xEl) xEl.value = x;
+    if (yEl) yEl.value = y;
+    showTab('builder');
+    toast(`Координати обрано: (${x}, ${y})`);
+    return;
+  }
+  const tool = mapEditor.tool;
+  if (tool === 'draw_land' || tool === 'draw_lake' || tool === 'draw_river') {
+    mapEditor.polyPts.push([x, y]);
+    drawMap();
+    return;
+  }
+  if (tool === 'add_burg') {
+    const sid = Number(document.getElementById('me-state')?.value || DATA.states[0]?.id || 1);
+    const name = prompt('Назва нового міста:', `Нове місто ${(DATA.burgs?.length || 0) + 1}`);
+    if (!name) return;
+    const res = await api('/api/world_entity', {
+      kind: 'burg', action: 'create',
+      data: { uk: name.trim(), state: sid, x, y, pop: 10, create_market: true },
+    });
+    toast(res.message || res.error);
+    if (!res.error) { GEO.ready = false; await refresh(); }
+    return;
+  }
+  if (tool === 'add_marker') {
+    const mtype = document.getElementById('me-marker-type')?.value || 'ruins';
+    const name = prompt('Назва маркера / локації пригод:', `Локація (${mtype})`);
+    if (!name) return;
+    const res = await api('/api/world_entity', {
+      kind: 'marker', action: 'create',
+      data: { name: name.trim(), type: mtype, x, y },
+    });
+    toast(res.message || res.error);
+    if (!res.error) await refresh();
+    return;
+  }
+  // Пошук найближчого міста
+  let hitBurg = null, bd = (18 / view.s) ** 2;
+  for (const b of (DATA.burgs || [])) {
+    const d = (b.x - wx) ** 2 + (b.y - wy) ** 2;
+    if (d < bd) { bd = d; hitBurg = b; }
+  }
+  if (tool === 'add_route') {
+    if (!hitBurg) { toast('Клікніть по існуючому місту'); return; }
+    if (mapEditor.routeFirstBurg == null) {
+      mapEditor.routeFirstBurg = hitBurg.id;
+      toast(`Обрано початок шляху: ${hitBurg.uk}. Тепер клікніть друге місто.`);
+      drawMap();
+    } else if (mapEditor.routeFirstBurg === hitBurg.id) {
+      mapEditor.routeFirstBurg = null;
+      drawMap();
+    } else {
+      const a = mapEditor.routeFirstBurg;
+      mapEditor.routeFirstBurg = null;
+      const res = await api('/api/world_entity', {
+        kind: 'edge', action: 'create',
+        data: { burg_a: a, burg_b: hitBurg.id, kind: 'road' },
+      });
+      toast(res.message || res.error);
+      if (!res.error) await refresh();
+    }
+    return;
+  }
+  if (tool === 'select') {
+    if (mapEditor.movingBurg != null) {
+      const bid = mapEditor.movingBurg;
+      mapEditor.movingBurg = null;
+      const res = await api('/api/world_entity', { kind: 'burg', action: 'update', data: { id: bid, x, y } });
+      toast(res.message || res.error);
+      if (!res.error) { GEO.ready = false; await refresh(); }
+      return;
+    }
+    if (hitBurg) {
+      mapEditor.movingBurg = hitBurg.id;
+      editBuilderBurg(hitBurg.id);
+      toast(`Обрано ${hitBurg.uk}. Клікніть нову точку на карті для переміщення (або змініть у вкладці Конструктор).`);
+      drawMap();
+    }
+  }
+}
+
+async function createCustomMapFromUI() {
+  const payload = {
+    name: document.getElementById('mb-name')?.value?.trim() || 'Новий Світ',
+    template: document.getElementById('mb-template')?.value || 'procedural',
+    states_count: Number(document.getElementById('mb-states')?.value) || 6,
+    burgs_count: Number(document.getElementById('mb-burgs')?.value) || 24,
+    continents: Number(document.getElementById('mb-continents')?.value) || 2,
+    seed: Number(document.getElementById('mb-seed')?.value) || 42,
+    width: Number(document.getElementById('mb-width')?.value) || 1652,
+    height: Number(document.getElementById('mb-height')?.value) || 924,
+    year: Number(document.getElementById('mb-year')?.value) || 1000,
+    era: document.getElementById('mb-era')?.value?.trim() || 'В.Е.',
+    save_to_library: Boolean(document.getElementById('mb-save-lib')?.checked),
+  };
+  toast('Генерація та калібрування нової карти…');
+  const res = await api('/api/create_map', payload);
+  if (res.error) { toast(res.error); return; }
+  window._dndInited = false;
+  GEO.ready = false;
+  view.userMoved = false;
+  await refresh();
+  toast(res.message || 'Карту створено');
+  showTab('overview');
+}
+
+function onBuilderTemplateChange(tpl) {
+  if (tpl === 'blank') {
+    document.getElementById('mb-states').value = '1';
+    document.getElementById('mb-burgs').value = '1';
+    document.getElementById('mb-continents').value = '1';
+  } else {
+    document.getElementById('mb-states').value = '6';
+    document.getElementById('mb-burgs').value = '24';
+    document.getElementById('mb-continents').value = '2';
+  }
+}
+
+function renderBuilderBurgs() {
+  const bbBox = document.getElementById('builder-burgs-list');
+  if (!bbBox || !DATA) return;
+  const states = DATA.states || [];
+  const burgs = DATA.burgs || [];
+  const stMap = new Map(states.map(s => [s.id, s.uk]));
+  const q = (document.getElementById('bb-search')?.value || '').trim().toLowerCase();
+  const filtered = burgs.filter(b => {
+    if (!q) return true;
+    const sn = (stMap.get(b.state) || '').toLowerCase();
+    return (b.uk || '').toLowerCase().includes(q) || sn.includes(q);
+  }).sort((a, b) => (b.cap - a.cap) || (b.pop - a.pop));
+  const cnt = document.getElementById('bb-cnt');
+  if (cnt) cnt.textContent = String(burgs.length);
+  bbBox.innerHTML = filtered.slice(0, 50).map(b => `
+    <div class="j-row builder-row">
+      <span><b>${escHtml(b.uk)}</b> ${b.cap ? '★' : ''}${b.port ? '⚓' : ''} <span class="muted">(${escHtml(stMap.get(b.state) || '—')} · ${Math.round(b.x)},${Math.round(b.y)})</span></span>
+      <span class="builder-actions">
+        <button onclick="editBuilderBurg(${jsArg(b.id)})">Ред.</button>
+        <button class="danger" onclick="deleteBuilderBurg(${jsArg(b.id)})">✕</button>
+      </span>
+    </div>`).join('') || '<p class="muted">Міст не знайдено</p>';
+}
+
+async function loadBuilderGoods() {
+  const box = document.getElementById('builder-goods-list');
+  if (!box) return;
+  const res = await api('/api/goods');
+  const goods = (res.goods || []).slice().sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+  box.innerHTML = goods.slice(0, 40).map(g => `
+    <div class="j-row" style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+      <span><b>${escHtml(g.uk || g.name)}</b> <span class="muted">(#${escHtml(g.id)} · ${escHtml(g.base)} од.)</span></span>
+    </div>`).join('') || '<p class="muted">Товарів немає</p>';
+}
+
+function refreshBuilderTab() {
+  if (!DATA) return;
+  const states = DATA.states || [];
+  const burgs = DATA.burgs || [];
+  const provs = DATA.provinces || [];
+  const markers = DATA.markers || [];
+  const edges = DATA.edges || [];
+
+  const stOpts = states.map(s => `<option value="${s.id}">${escHtml(s.uk)}</option>`).join('');
+  for (const id of ['bb-state', 'bp-state', 'me-state']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const prev = el.value;
+    el.innerHTML = stOpts;
+    if (prev && states.some(s => String(s.id) === String(prev))) el.value = prev;
+  }
+  const bOpts = burgs.slice().sort((a, b) => (b.cap - a.cap) || a.uk.localeCompare(b.uk))
+    .map(b => `<option value="${b.id}">${escHtml(b.uk)}</option>`).join('');
+  for (const id of ['bp-burg', 'be-a', 'be-b']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const prev = el.value;
+    el.innerHTML = bOpts;
+    if (prev && burgs.some(b => String(b.id) === String(prev))) el.value = prev;
+  }
+  const beB = document.getElementById('be-b');
+  if (beB && burgs.length > 1 && beB.value === document.getElementById('be-a')?.value) {
+    beB.value = String(burgs[1].id);
+  }
+
+  const bsCnt = document.getElementById('bs-cnt');
+  if (bsCnt) bsCnt.textContent = String(states.length);
+  const bsBox = document.getElementById('builder-states-list');
+  if (bsBox) {
+    bsBox.innerHTML = states.map(s => `
+      <div class="j-row builder-row">
+        <span><span class="dot" style="background:${escHtml(s.color)}"></span> <b>${escHtml(s.uk)}</b> <span class="muted">(${escHtml(s.form)} · ${fmtN(s.pop)} жит.)</span></span>
+        <span class="builder-actions">
+          <button onclick="editBuilderState(${jsArg(s.id)})">Ред.</button>
+          <button class="danger" onclick="deleteBuilderState(${jsArg(s.id)})">✕</button>
+        </span>
+      </div>`).join('') || '<p class="muted">Держав немає</p>';
+  }
+
+  renderBuilderBurgs();
+
+  const bpCnt = document.getElementById('bp-cnt');
+  if (bpCnt) bpCnt.textContent = String(provs.length);
+  const bpBox = document.getElementById('builder-provs-list');
+  if (bpBox) {
+    bpBox.innerHTML = provs.slice(0, 50).map(p => `
+      <div class="j-row builder-row">
+        <span><b>${escHtml(p.uk)}</b> <span class="muted">(${escHtml(p.state_uk)})</span></span>
+        <span class="builder-actions">
+          <button onclick="editBuilderProvince(${jsArg(p.id)})">Ред.</button>
+          <button class="danger" onclick="deleteBuilderProvince(${jsArg(p.id)})">✕</button>
+        </span>
+      </div>`).join('') || '<p class="muted">Провінцій немає</p>';
+  }
+
+  const beBox = document.getElementById('builder-edges-list');
+  if (beBox) {
+    const mkMap = new Map((DATA.markets || []).map(m => [m.id, m.uk]));
+    beBox.innerHTML = edges.slice(0, 25).map(e => `
+      <div class="j-row builder-row">
+        <span>${escHtml(mkMap.get(e.a) || ('#' + e.a))} ↔ ${escHtml(mkMap.get(e.b) || ('#' + e.b))} <span class="muted">(${escHtml(e.kind || 'road')})</span></span>
+        <span class="builder-actions"><button class="danger" onclick="deleteBuilderEdge(${jsArg(e.id)})">✕</button></span>
+      </div>`).join('') || '<p class="muted">Шляхів немає</p>';
+  }
+
+  const bmkBox = document.getElementById('builder-markers-list');
+  if (bmkBox) {
+    bmkBox.innerHTML = markers.slice(0, 40).map(mk => `
+      <div class="j-row builder-row">
+        <span>${escHtml(mk.icon || '📍')} <b>${escHtml(mk.name)}</b> <span class="muted">(${Math.round(mk.x)},${Math.round(mk.y)})</span></span>
+        <span class="builder-actions"><button class="danger" onclick="deleteBuilderMarker(${jsArg(mk.id)})">✕</button></span>
+      </div>`).join('') || '<p class="muted">Маркерів немає</p>';
+  }
+
+  const geoEl = document.getElementById('builder-geo-stats');
+  if (geoEl) {
+    const cg = DATA.custom_geo_counts || {};
+    geoEl.textContent = `континентів/островів: ${cg.land || 0}, озер: ${cg.lakes || 0}, річок: ${cg.rivers || 0}`;
+  }
+  loadBuilderGoods();
+}
+
+function resetBuilderState() {
+  document.getElementById('bs-id').value = '';
+  document.getElementById('bs-uk').value = '';
+  document.getElementById('bs-ruler').value = '';
+  document.getElementById('bs-coins').value = '';
+  document.getElementById('bs-treasury').value = '450';
+  document.getElementById('bs-cap-name').value = '';
+}
+function editBuilderState(sid) {
+  const st = (DATA?.states || []).find(s => String(s.id) === String(sid));
+  if (!st) return;
+  document.getElementById('bs-id').value = st.id;
+  document.getElementById('bs-uk').value = st.uk || '';
+  document.getElementById('bs-gov').value = st.form || 'Королівство';
+  document.getElementById('bs-color').value = st.color || '#6b8fd4';
+  document.getElementById('bs-ruler').value = st.ruler || '';
+  document.getElementById('bs-treasury').value = Math.round(st.treasury || 0);
+}
+async function saveBuilderState() {
+  const id = document.getElementById('bs-id').value;
+  const trVal = Number(document.getElementById('bs-treasury').value);
+  const data = {
+    uk: document.getElementById('bs-uk').value.trim(),
+    gov_text: document.getElementById('bs-gov').value,
+    color: document.getElementById('bs-color').value,
+    ruler_name: document.getElementById('bs-ruler').value.trim(),
+    coins: document.getElementById('bs-coins').value.trim(),
+    treasury: Number.isFinite(trVal) ? trVal : 450,
+    capital_name: document.getElementById('bs-cap-name').value.trim(),
+  };
+  if (id) data.id = Number(id);
+  const res = await api('/api/world_entity', { kind: 'state', action: id ? 'update' : 'create', data });
+  toast(res.message || res.error);
+  if (!res.error) { resetBuilderState(); GEO.ready = false; await refresh(); }
+}
+async function deleteBuilderState(sid) {
+  const res = await api('/api/world_entity', { kind: 'state', action: 'delete', data: { id: sid } });
+  toast(res.message || res.error);
+  if (!res.error) { GEO.ready = false; await refresh(); }
+}
+
+function resetBuilderBurg() {
+  document.getElementById('bb-id').value = '';
+  document.getElementById('bb-uk').value = '';
+  document.getElementById('bb-pop').value = '12';
+  document.getElementById('bb-raw').value = '';
+  document.getElementById('bb-crafts').value = '';
+  document.getElementById('bb-cap').checked = false;
+  document.getElementById('bb-port').checked = false;
+}
+function editBuilderBurg(bid) {
+  const b = (DATA?.burgs || []).find(x => String(x.id) === String(bid));
+  if (!b) return;
+  document.getElementById('bb-id').value = b.id;
+  document.getElementById('bb-uk').value = b.uk || '';
+  document.getElementById('bb-state').value = b.state;
+  document.getElementById('bb-pop').value = (Number(b.pop || 1000) / 1000).toFixed(1);
+  document.getElementById('bb-x').value = Math.round(b.x);
+  document.getElementById('bb-y').value = Math.round(b.y);
+  document.getElementById('bb-cap').checked = Boolean(b.cap);
+  document.getElementById('bb-port').checked = Boolean(b.port);
+}
+async function saveBuilderBurg() {
+  const id = document.getElementById('bb-id').value;
+  const popV = Number(document.getElementById('bb-pop').value);
+  const xV = Number(document.getElementById('bb-x').value);
+  const yV = Number(document.getElementById('bb-y').value);
+  const data = {
+    uk: document.getElementById('bb-uk').value.trim(),
+    state: Number(document.getElementById('bb-state').value),
+    pop: Number.isFinite(popV) && popV > 0 ? popV : 8,
+    x: Number.isFinite(xV) ? xV : 500,
+    y: Number.isFinite(yV) ? yV : 400,
+    capital: document.getElementById('bb-cap').checked,
+    port: document.getElementById('bb-port').checked,
+    walls: document.getElementById('bb-walls').checked,
+    create_market: document.getElementById('bb-mk').checked,
+  };
+  const raw = document.getElementById('bb-raw').value.trim();
+  const crafts = document.getElementById('bb-crafts').value.trim();
+  if (raw) data.raw = raw;
+  if (crafts) data.crafts = crafts;
+  if (id) data.id = Number(id);
+  const res = await api('/api/world_entity', { kind: 'burg', action: id ? 'update' : 'create', data });
+  toast(res.message || res.error);
+  if (!res.error) { resetBuilderBurg(); window._dndInited = false; GEO.ready = false; await refresh(); }
+}
+async function deleteBuilderBurg(bid) {
+  const res = await api('/api/world_entity', { kind: 'burg', action: 'delete', data: { id: bid } });
+  toast(res.message || res.error);
+  if (!res.error) { window._dndInited = false; GEO.ready = false; await refresh(); }
+}
+
+function resetBuilderProvince() {
+  document.getElementById('bp-id').value = '';
+  document.getElementById('bp-uk').value = '';
+  document.getElementById('bp-gov').value = '';
+  document.getElementById('bp-spec').value = '';
+}
+function editBuilderProvince(pid) {
+  const p = (DATA?.provinces || []).find(x => String(x.id) === String(pid));
+  if (!p) return;
+  document.getElementById('bp-id').value = p.id;
+  document.getElementById('bp-uk').value = p.uk || '';
+  document.getElementById('bp-state').value = p.state;
+  if (p.burg) document.getElementById('bp-burg').value = p.burg;
+  document.getElementById('bp-gov').value = p.governor || '';
+  document.getElementById('bp-spec').value = p.specialty || '';
+}
+async function saveBuilderProvince() {
+  const id = document.getElementById('bp-id').value;
+  const data = {
+    uk: document.getElementById('bp-uk').value.trim(),
+    state: Number(document.getElementById('bp-state').value),
+    burg: Number(document.getElementById('bp-burg').value),
+    governor_name: document.getElementById('bp-gov').value.trim(),
+    specialty: document.getElementById('bp-spec').value.trim(),
+  };
+  if (id) data.id = Number(id);
+  const res = await api('/api/world_entity', { kind: 'province', action: id ? 'update' : 'create', data });
+  toast(res.message || res.error);
+  if (!res.error) { resetBuilderProvince(); GEO.ready = false; await refresh(); }
+}
+async function deleteBuilderProvince(pid) {
+  const res = await api('/api/world_entity', { kind: 'province', action: 'delete', data: { id: pid } });
+  toast(res.message || res.error);
+  if (!res.error) { GEO.ready = false; await refresh(); }
+}
+
+async function addBuilderEdge() {
+  const res = await api('/api/world_entity', {
+    kind: 'edge', action: 'create',
+    data: {
+      burg_a: Number(document.getElementById('be-a').value),
+      burg_b: Number(document.getElementById('be-b').value),
+      kind: document.getElementById('be-kind').value,
+    },
+  });
+  toast(res.message || res.error);
+  if (!res.error) await refresh();
+}
+async function deleteBuilderEdge(idx) {
+  const res = await api('/api/world_entity', { kind: 'edge', action: 'delete', data: { edge_index: idx } });
+  toast(res.message || res.error);
+  if (!res.error) await refresh();
+}
+async function addBuilderMarker() {
+  const mx = Number(document.getElementById('bmk-x').value);
+  const my = Number(document.getElementById('bmk-y').value);
+  const res = await api('/api/world_entity', {
+    kind: 'marker', action: 'create',
+    data: {
+      name: document.getElementById('bmk-name').value.trim(),
+      type: document.getElementById('bmk-type').value,
+      x: Number.isFinite(mx) ? mx : 500,
+      y: Number.isFinite(my) ? my : 350,
+    },
+  });
+  toast(res.message || res.error);
+  if (!res.error) { document.getElementById('bmk-name').value = ''; await refresh(); }
+}
+async function deleteBuilderMarker(mid) {
+  const res = await api('/api/world_entity', { kind: 'marker', action: 'delete', data: { id: mid } });
+  toast(res.message || res.error);
+  if (!res.error) await refresh();
+}
+async function addBuilderGood() {
+  const gv = Number(document.getElementById('bg-val').value);
+  const res = await api('/api/world_entity', {
+    kind: 'good', action: 'create',
+    data: {
+      name: document.getElementById('bg-name').value.trim(),
+      kind: document.getElementById('bg-kind').value,
+      value: Number.isFinite(gv) && gv > 0 ? gv : 2.0,
+    },
+  });
+  toast(res.message || res.error);
+  if (!res.error) { document.getElementById('bg-name').value = ''; await refresh(); }
+}
+
+function onCustomDataFilePicked(file) {
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => { document.getElementById('mb-json-in').value = String(rd.result || ''); };
+  rd.readAsText(file);
+}
+function fillCustomDataTemplate() {
+  const tpl = {
+    states: [{ uk: 'Вільне місто Срібноград', gov_text: 'Республіка', color: '#5fb7c9', ruler_name: 'Архонт Лаель', capital_name: 'Срібноград', x: 780, y: 460 }],
+    burgs: [{ uk: 'Срібна Пристань', state: 'Вільне місто Срібноград', x: 840, y: 495, pop: 14, port: true, raw: ['Риба', 'Срібло'], crafts: ['Кораблі'], create_market: true }],
+    goods: [{ name: 'Міфрилова руда', kind: 'raw', value: 12.0 }],
+    markers: [{ name: 'Стародавня обсерваторія', type: 'tower', x: 755, y: 425, notes: 'Місце пригоди' }],
+  };
+  document.getElementById('mb-json-in').value = JSON.stringify(tpl, null, 2);
+}
+async function importCustomDataFromUI() {
+  let payload;
+  try {
+    payload = JSON.parse(document.getElementById('mb-json-in').value || '{}');
+  } catch (ex) {
+    toast('Некоректний JSON: ' + ex.message);
+    return;
+  }
+  const res = await api('/api/import_data', payload);
+  toast(res.message || res.error);
+  if (!res.error) { window._dndInited = false; GEO.ready = false; await refresh(); }
+}
+async function exportMapAction(saveToLib) {
+  const name = document.getElementById('mb-export-name')?.value?.trim() || '';
+  const url = `/api/export_map?save=${saveToLib ? '1' : '0'}${name ? '&name=' + encodeURIComponent(name) : ''}`;
+  const res = await api(url);
+  if (res.error) { toast(res.error); return; }
+  if (saveToLib) {
+    toast(`Карту збережено в бібліотеку: ${res.filename}`);
+    await refresh();
+  } else {
+    const blob = new Blob([JSON.stringify(res.map_data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = res.filename || 'custom_world.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(`Завантажено файл карти: ${a.download}`);
+  }
+}
+
+// ---------------- ІНТЕРАКТИВНИЙ ГАЙД ЗІ СТВОРЕННЯ ВЛАСНОГО СВІТУ
+const GUIDE_STORAGE_KEY = 'feria_world_guide_v1';
+const WORLD_GUIDE_STEPS = [
+  {
+    title: '1. Основа світу: Процедурна генерація або Чисте полотно',
+    tab: 'builder',
+    target: '#card-builder-create',
+    body: 'Почніть із вибору стартової основи у блоці «✨ Створити нову карту з нуля». Оберіть «Процедурний світ», якщо хочете одразу отримати континенти, держави, порти й збалансовану економіку (задайте кількість держав, міст і Seed). Або оберіть «Чисте полотно», щоб будувати кожен острів і кожне місто власноруч. Також можна завантажити готову карту .map / .json з Azgaar через «🗺 Завантажити карту».',
+    tip: 'Якщо ви будуєте світ з нуля для своєї D&D-кампанії, задайте реальні Рік та Еру (напр. 1000 В.Е.) і поставте галочку «Зберегти карту в бібліотеку», щоб повертатися до шаблону будь-коли.',
+    actionLabel: '✨ Перейти до створення карти',
+    action: () => { showTab('builder'); document.getElementById('mb-name')?.focus(); },
+  },
+  {
+    title: '2. Рельєф карти: Суходіл, острови, озера та річки',
+    tab: 'overview',
+    target: '#map-editor-bar',
+    body: 'Географія напряму впливає на порти, морські маршрути та природні ресурси. У режимі «🛠 Редактор» на вкладці «Карта й Огляд» (або кнопками в картці «Товари та Рельєф карти») оберіть «🏝 Малювати суходіл», «🌊 Малювати озеро» або «〰 Малювати річку». Клікайте вершини контуру прямо по Canvas-карті, а потім натисніть «✓ Завершити контур».',
+    tip: 'Після завершення контуру векторна карта світу миттєво перерахує кордони держав (через діаграму Вороного або оболонки) та берегові лінії без втрати поточного масштабу.',
+    actionLabel: '🏝 Малювати суходіл на карті',
+    action: () => { showTab('overview'); toggleMapEditor(true); const s = document.getElementById('me-tool'); if (s) s.value = 'draw_land'; setMapTool('draw_land'); },
+  },
+  {
+    title: '3. Держави світу: Форми правління, правителі, валюта й казна',
+    tab: 'builder',
+    target: '#card-builder-states',
+    body: 'У блоці «👑 Держави світу» створюйте королівства, республіки, імперії чи вільні міста. Задайте назву, форму правління, колір території на карті, ім’я правителя, валюту та стартову казну. Якщо вписати назву в поле «Столиця (для нової держави)», столиця автоматично з’явиться на карті разом із власним ринком.',
+    tip: 'Натискайте «Ред.» біля будь-якої існуючої держави у списку нижче, щоб змінити її колір, назву, правителя або скарбницю — без перестворення всієї карти.',
+    actionLabel: '👑 Фокус на формі держав',
+    action: () => { showTab('builder'); document.getElementById('bs-uk')?.focus(); },
+  },
+  {
+    title: '4. Міста, порти, ринки, сировина та ремесла',
+    tab: 'builder',
+    target: '#card-builder-burgs',
+    body: 'Додавайте поселення двома способами: через форму «🏙 Міста, Ринки та Координати» (з кнопкою «🎯 Вказати на карті» для точного кліку координат X/Y) або інструментом «🏙 + Місто в клік» у редакторі на самій карті. Вкажіть населення в тис., прапорці Столиця / Порт / Мури, а також сировину (напр. Зерно, Залізо) і ремесла (Зброя, Сукно).',
+    tip: 'Прапорець «Порт» відкриває місту морську торгівлю з найближчими портами, а «Окремий ринок» перетворює місто на торговий вузол із власними цінами та запасами товарів.',
+    actionLabel: '🏙 Обрати координати міста на карті',
+    action: () => { pickCoordsOnMap('bb'); },
+  },
+  {
+    title: '5. Провінції, торгові шляхи та D&D-маркери локацій',
+    tab: 'builder',
+    target: '#card-builder-edges',
+    body: 'Наріжте великі держави на провінції з власними намісниками та спеціалізаціями («🗺 Провінції та Намісники»). У картці «🔗 Шляхи та Маркери локацій» прокладайте тракти, магістралі, стежки або морські лінії між містами (або в 2 кліки інструментом «🔗 + Шлях» на карті) та ставте D&D-маркери: руїни, підземелля, шахти, портали, вулкани чи святилища.',
+    tip: 'Чим вищий рівень шляху (стежка → тракт → магістраль), тим більший обсяг караванів він пропускає і тим швидше туди подорожуватиме загін гравців.',
+    actionLabel: '🔗 Інструмент шляхів на карті',
+    action: () => { showTab('overview'); toggleMapEditor(true); const s = document.getElementById('me-tool'); if (s) s.value = 'add_route'; setMapTool('add_route'); },
+  },
+  {
+    title: '6. Власні товари та пакетне підтягування даних (JSON)',
+    tab: 'builder',
+    target: '#card-builder-import',
+    body: 'У картці «📦 Товари та Рельєф карти» створюйте унікальні для вашого сетингу ресурси чи товари розкоші (наприклад, Міфрилова руда, Драконяче скло). А в блоці «📥 Підтягування та Експорт власних даних» можна завантажити цілий пакет держав, міст, товарів і маркерів одним JSON-файлом або вставити текст у поле.',
+    tip: 'Натисніть кнопку нижче, щоб підставити готовий демонстраційний JSON-шаблон у поле імпорту — його зручно редагувати під власні таблиці світу.',
+    actionLabel: '📄 Підставити приклад JSON-даних',
+    action: () => { showTab('builder'); fillCustomDataTemplate(); document.getElementById('mb-json-in')?.focus(); },
+  },
+  {
+    title: '7. Збереження у бібліотеку карт, експорт і слоти кампанії',
+    tab: 'builder',
+    target: '#card-builder-import',
+    body: 'Коли світ готовий, введіть назву в поле «Назва файлу карти» та натисніть «💾 Зберегти у бібліотеку карт» (карта з’явиться у save/maps/ для повторного вибору через «🗺 Завантажити карту») або «⬇ Завантажити .json» для резервної копії. Для паралельних ігрових гілок також доступні «💾 Слоти» та «⑂ Створити гілку» в шапці.',
+    tip: 'Кожна дія конструктора записується в історію: якщо щось пішло не так, кнопка «↩ Крок назад» у шапці відкотить останню правку разом із геометрією карти.',
+    actionLabel: '💾 Переглянути слоти збережень',
+    action: () => { openSlotsModal(); },
+  },
+  {
+    title: '8. Перевірка економіки, симуляція часу та D&D-інструменти',
+    tab: 'overview',
+    target: '#map-mode',
+    body: 'Поверніться на «Карта й Огляд», вимкніть режим редактора (якщо увімкнений) і проженіть симуляцію кнопками «+1 міс» або «+3 міс». Перевірте «Торгові потоки», «Провінції» й «Дефіцит ринків», щоб побачити, як ожили створені вами міста та дороги. Потім перейдіть у «🎲 D&D Стіл» для цін крамниць, маршрутів загону та генерації сцен, або синхронізуйте світ у Obsidian / Foundry VTT.',
+    tip: 'Ви завжди можете поставити гайд на паузу, зупинити його або відкрити повний довідник кнопкою «📖 Гайд» у верхній панелі.',
+    actionLabel: '🗺 Повернутися до огляду карти',
+    action: () => { showTab('overview'); if (mapEditor.active) toggleMapEditor(false); },
+  },
+];
+
+let worldGuideState = { status: 'stopped', step: 0 };
+try {
+  const savedGuide = JSON.parse(localStorage.getItem(GUIDE_STORAGE_KEY) || 'null');
+  if (savedGuide && typeof savedGuide.step === 'number') {
+    worldGuideState.step = Math.max(0, Math.min(WORLD_GUIDE_STEPS.length - 1, savedGuide.step));
+    if (savedGuide.status === 'running' || savedGuide.status === 'paused') {
+      worldGuideState.status = savedGuide.status;
+    }
+  }
+} catch (_) {}
+
+function _saveGuideState() {
+  try { localStorage.setItem(GUIDE_STORAGE_KEY, JSON.stringify(worldGuideState)); } catch (_) {}
+}
+function _clearGuideHighlights() {
+  document.querySelectorAll('.guide-highlight').forEach(el => el.classList.remove('guide-highlight'));
+}
+function renderGuideUI() {
+  const st = worldGuideState;
+  const idx = Math.max(0, Math.min(WORLD_GUIDE_STEPS.length - 1, st.step));
+  const cur = WORLD_GUIDE_STEPS[idx];
+
+  // Верхній банер у Конструкторі світу
+  const tagEl = document.getElementById('gb-status-tag');
+  const startBtn = document.getElementById('gb-start-btn');
+  const pauseBtn = document.getElementById('gb-pause-btn');
+  const resumeBtn = document.getElementById('gb-resume-btn');
+  const stopBtn = document.getElementById('gb-stop-btn');
+  const hdrBtn = document.getElementById('btn-world-guide');
+  if (tagEl) {
+    if (st.status === 'running') {
+      tagEl.textContent = `Активний · Крок ${idx + 1}/${WORLD_GUIDE_STEPS.length}`;
+      tagEl.className = 'tag good';
+    } else if (st.status === 'paused') {
+      tagEl.textContent = `На паузі · Крок ${idx + 1}/${WORLD_GUIDE_STEPS.length}`;
+      tagEl.className = 'tag warn';
+    } else {
+      tagEl.textContent = idx > 0 ? `Зупинено (Крок ${idx + 1}/${WORLD_GUIDE_STEPS.length})` : 'Готовий до запуску';
+      tagEl.className = 'tag';
+    }
+  }
+  if (startBtn) {
+    startBtn.style.display = st.status === 'stopped' ? '' : 'none';
+    startBtn.textContent = idx > 0 ? `▶ Продовжити з кроку ${idx + 1}` : '▶ Запустити гайд';
+  }
+  if (pauseBtn) pauseBtn.style.display = st.status === 'running' ? '' : 'none';
+  if (resumeBtn) resumeBtn.style.display = st.status === 'paused' ? '' : 'none';
+  if (stopBtn) stopBtn.style.display = st.status !== 'stopped' ? '' : 'none';
+  if (hdrBtn) {
+    hdrBtn.classList.toggle('primary', st.status === 'running');
+    hdrBtn.textContent = st.status === 'paused' ? `📖 Гайд (${idx + 1}/${WORLD_GUIDE_STEPS.length} ⏸)` : '📖 Гайд';
+  }
+
+  const strip = document.getElementById('gb-steps-strip');
+  if (strip) {
+    strip.innerHTML = WORLD_GUIDE_STEPS.map((s, i) => {
+      const cls = i === idx && st.status !== 'stopped' ? 'active' : (i < idx ? 'done' : '');
+      return `<button type="button" class="guide-step-pill ${cls}" onclick="startWorldGuide(${jsArg(i)})">${escHtml(s.title)}</button>`;
+    }).join('');
+  }
+
+  // Плаваюча док-панель
+  const dock = document.getElementById('guide-dock');
+  const runBox = document.getElementById('guide-dock-running');
+  const pauseBox = document.getElementById('guide-dock-paused');
+  if (!dock || !runBox || !pauseBox) return;
+
+  _clearGuideHighlights();
+  if (st.status === 'stopped') {
+    dock.style.display = 'none';
+    dock.classList.remove('paused');
+    return;
+  }
+  dock.style.display = 'block';
+  if (st.status === 'paused') {
+    dock.classList.add('paused');
+    runBox.style.display = 'none';
+    pauseBox.style.display = 'flex';
+    const pl = document.getElementById('gd-paused-label');
+    if (pl) pl.textContent = `Гайд на паузі · Крок ${idx + 1}/${WORLD_GUIDE_STEPS.length}`;
+    return;
+  }
+
+  dock.classList.remove('paused');
+  runBox.style.display = 'block';
+  pauseBox.style.display = 'none';
+  document.getElementById('gd-step-badge').textContent = `Крок ${idx + 1} / ${WORLD_GUIDE_STEPS.length}`;
+  document.getElementById('gd-progress-bar').style.width = `${((idx + 1) / WORLD_GUIDE_STEPS.length) * 100}%`;
+  document.getElementById('gd-title').textContent = cur.title;
+  document.getElementById('gd-body').textContent = cur.body;
+  document.getElementById('gd-tip').innerHTML = `<b>💡 Порада Майстра:</b> ${escHtml(cur.tip)}`;
+  const actBtn = document.getElementById('gd-action-btn');
+  if (actBtn) actBtn.textContent = cur.actionLabel || '⚡ Перейти до інструменту';
+  const prevBtn = document.getElementById('gd-prev-btn');
+  const nextBtn = document.getElementById('gd-next-btn');
+  if (prevBtn) prevBtn.disabled = idx === 0;
+  if (nextBtn) nextBtn.textContent = idx === WORLD_GUIDE_STEPS.length - 1 ? '✓ Завершити' : 'Далі ▶';
+
+  if (cur.target) {
+    const tgt = document.querySelector(cur.target);
+    if (tgt && tgt.offsetParent !== null) {
+      tgt.classList.add('guide-highlight');
+    }
+  }
+}
+
+function _activateGuideStep(idx) {
+  const step = WORLD_GUIDE_STEPS[idx];
+  if (!step) return;
+  if (step.tab) showTab(step.tab);
+  renderGuideUI();
+  if (step.target) {
+    setTimeout(() => {
+      const tgt = document.querySelector(step.target);
+      if (tgt) {
+        tgt.classList.add('guide-highlight');
+        tgt.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }, 60);
+  }
+}
+function startWorldGuide(stepIdx) {
+  if (stepIdx !== undefined && stepIdx !== null) {
+    worldGuideState.step = Math.max(0, Math.min(WORLD_GUIDE_STEPS.length - 1, Number(stepIdx) || 0));
+  }
+  worldGuideState.status = 'running';
+  _saveGuideState();
+  _activateGuideStep(worldGuideState.step);
+}
+function pauseWorldGuide() {
+  if (worldGuideState.status !== 'running') return;
+  worldGuideState.status = 'paused';
+  _saveGuideState();
+  renderGuideUI();
+  toast(`Гайд поставлено на паузу (Крок ${worldGuideState.step + 1}/${WORLD_GUIDE_STEPS.length}). Натисніть «▶ Продовжити» будь-коли.`);
+}
+function resumeWorldGuide() {
+  worldGuideState.status = 'running';
+  _saveGuideState();
+  _activateGuideStep(worldGuideState.step);
+}
+function stopWorldGuide() {
+  worldGuideState.status = 'stopped';
+  _saveGuideState();
+  renderGuideUI();
+  toast('Гайд зупинено. Прогрес збережено — його можна знову запустити кнопкою «📖 Гайд».');
+}
+function restartWorldGuide() {
+  startWorldGuide(0);
+}
+function toggleWorldGuide() {
+  if (worldGuideState.status === 'running') pauseWorldGuide();
+  else if (worldGuideState.status === 'paused') resumeWorldGuide();
+  else startWorldGuide();
+}
+function prevGuideStep() {
+  if (worldGuideState.step > 0) startWorldGuide(worldGuideState.step - 1);
+}
+function nextGuideStep() {
+  if (worldGuideState.step < WORLD_GUIDE_STEPS.length - 1) {
+    startWorldGuide(worldGuideState.step + 1);
+  } else {
+    worldGuideState.step = 0;
+    worldGuideState.status = 'stopped';
+    _saveGuideState();
+    renderGuideUI();
+    toast('Вітаємо! Ви пройшли весь гайд зі створення власного світу.');
+  }
+}
+function runGuideQuickAction() {
+  const step = WORLD_GUIDE_STEPS[worldGuideState.step];
+  if (step && typeof step.action === 'function') {
+    step.action();
+    setTimeout(() => renderGuideUI(), 80);
+  }
+}
+function openGuideModal() {
+  const box = document.getElementById('guide-modal-body');
+  if (box) {
+    box.innerHTML = WORLD_GUIDE_STEPS.map((s, i) => `
+      <div class="guide-section">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px">
+          <b style="color:var(--brass-bright);font-size:14px">${escHtml(s.title)}</b>
+          <button class="primary" onclick="closeGuideModal();startWorldGuide(${jsArg(i)})">▶ Запустити з цього кроку</button>
+        </div>
+        <div style="font-size:13px;line-height:1.5;margin-bottom:6px">${escHtml(s.body)}</div>
+        <div class="muted" style="font-size:12px">💡 ${escHtml(s.tip)}</div>
+      </div>`).join('');
+  }
+  document.getElementById('guide-modal').classList.add('open');
+}
+function closeGuideModal() {
+  document.getElementById('guide-modal').classList.remove('open');
+}
+
+renderGuideUI();
 initMapEvents();
 refresh();
 </script>

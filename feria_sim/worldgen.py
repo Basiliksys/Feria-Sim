@@ -171,6 +171,7 @@ _CONTENT_CONFIG_RANGES = {
 _CONTENT_CONFIG_BOOLS = frozenset((
     "event_scale_by_size", "demand_elasticity_enabled", "dynamic_recipes", "capital_constraint",
     "caravan_enabled", "geography_enabled", "special_goods_enabled",
+    "auto_infra_enabled", "migration_enabled", "smuggling_enabled",
 ))
 _CONTENT_GOOD_KEYS = frozenset((
     "value", "cover", "recipes", "name", "unit", "tags", "chance", "biomeOutput", "multipliers",
@@ -528,6 +529,14 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
         b["sat"] = {}
         b["core_state"] = b["state"]
         b["occupied_by"] = None
+        blds = []
+        if b.get("citadel"):
+            blds.append("citadel_fort")
+        if b.get("capital"):
+            blds.append("granary")
+        if b.get("port") and b.get("pop", 0) >= 12000:
+            blds.append("shipyard")
+        b["buildings"] = blds
     for m in w["markets"].values():
         cb = w["burgs"][m["center"]]
         m["name"] = cb["name"]
@@ -574,6 +583,24 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
             traits.append(pool.pop(rng.randrange(len(pool))))
         st["ruler"] = dict(name=rname, age=rng.randint(24, 72) if not collective else None,
                            traits=traits, collective=collective)
+        if collective:
+            st["ruler"]["dynasty"] = st["gov_text"]
+            st["ruler"]["heir"] = None
+            st["ruler"]["consort_state"] = None
+        else:
+            st["ruler"]["dynasty"] = f"Дім {rname.split()[-1]}" if rname else f"Дім {st['uk']}"
+            st["ruler"]["consort_state"] = None
+            if rng.random() < 0.82:
+                title_h = rname.split()[0] if rname else "Спадкоємець"
+                r_age = st["ruler"]["age"] or 38
+                st["ruler"]["heir"] = dict(
+                    name=f"{title_h} {_make_name(rng, cult)}",
+                    age=max(1, min(r_age - 16, rng.randint(1, 24))),
+                    traits=rng.sample(LD.RANDOM_TRAIT_POOL, 2),
+                    claim=rng.randint(75, 95),
+                )
+            else:
+                st["ruler"]["heir"] = None
         gp = LD.GOV_PARAMS.get(st["form"], LD.GOV_PARAMS["Monarchy"])
         st["stability"] = round(gp["stab_base"] + rng.uniform(-8, 8), 1)
         st["legitimacy"] = round(rng.uniform(55, 85), 1)
@@ -706,6 +733,10 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
     w["mods"] = []
     w["journal"] = []
     w["history"] = dict(states=[], world=[])
+    w["pacts"] = []
+    w["factions"] = []
+    w["migration_flows"] = []
+    w["chronicle"] = []
     w["meta"]["sim_seed"] = seed
     w["meta"]["start_year"] = start_year
     w["meta"]["era"] = era
@@ -733,6 +764,10 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
     orig_new_journal = list(w.get("_new_journal", []))
     orig_events = list(w.get("active_events", []))
     orig_history = {k: list(v) for k, v in w.get("history", {}).items()}
+    orig_chronicle = list(w.get("chronicle", []))
+    orig_factions = list(w.get("factions", []))
+    orig_migration = list(w.get("migration_flows", []))
+    orig_pacts = list(w.get("pacts", []))
     # 1) початкові душові норми з потенційної пропозиції сировини
     pop_k = sum(b["pop"] + b["rural"] for b in sim.burgs.values()) / 1000.0
     sup = {c: 0.0 for c in LD.CATEGORIES}
@@ -830,6 +865,10 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
         w.pop("_new_journal", None)
     w["mods"] = orig_mods
     w["active_events"] = orig_events
+    w["chronicle"] = orig_chronicle
+    w["factions"] = orig_factions
+    w["migration_flows"] = orig_migration
+    w["pacts"] = orig_pacts
     sim._index_mods()
 
 

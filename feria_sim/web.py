@@ -27,6 +27,7 @@ from . import events as EV
 from . import report as RP
 from . import routes as RT
 from . import dnd_tools as DT
+from . import map_builder as MB
 
 UI_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
 LEGACY_MAP = os.path.join(os.path.expanduser("~"), "Downloads", "Feria 2026-09-21-12-26.map")
@@ -70,6 +71,9 @@ CONFIG_BOOL_FIELDS = [
     ("caravan_enabled", "Каравани за маршрутами"),
     ("geography_enabled", "Шар географії на карті"),
     ("special_goods_enabled", "Спецтовари (для нових світів)"),
+    ("auto_infra_enabled", "Автономна інфраструктура (дороги/споруди)"),
+    ("migration_enabled", "Міграція біженців від війн і голоду"),
+    ("smuggling_enabled", "Тіньова економіка й контрабанда"),
 ]
 CONFIG_NUMERIC = {k for k, _, _, _, _ in CONFIG_FIELDS}
 CONFIG_BOOLS = {k for k, _ in CONFIG_BOOL_FIELDS}
@@ -260,6 +264,9 @@ class AppState:
     def _ensure_geo(self):
         if os.path.exists(self.geo_file):
             return
+        if self.sim.w.get("custom_geo") or self.sim.w.get("meta", {}).get("is_custom_world"):
+            MB.rebuild_custom_geometry(self.sim, self.geo_file)
+            return
         src = self.sim.w.get("meta", {}).get("source_file", "")
         cand = ""
         for m in self._list_saved_maps():
@@ -363,11 +370,14 @@ class AppState:
                 color=sim.states[b["state"]]["color"], pop=round(b["pop"] + b["rural"]),
                 cap=b["capital"], port=b["port"], market=b["market"],
                 sat_food=round(float((b.get("sat") or {}).get("food", 1.0)), 3),
+                buildings=list(b.get("buildings") or []),
             ) for b in sim.burgs.values()]
             edges_out = [dict(
                 id=ei,
                 a=e["a"], b=e["b"], sea=e["sea"], flow=e.get("flow", 0), dist=e["dist"],
                 kind=e.get("kind") or ("sea" if e["sea"] else "trail"),
+                condition=round(float(e.get("condition", 100.0)), 1),
+                smuggling_flow=round(float(e.get("smuggling_flow", 0.0)), 2),
                 pts=e.get("pts") or [
                     [sim.burgs[sim.markets[e["a"]]["center"]]["x"], sim.burgs[sim.markets[e["a"]]["center"]]["y"]],
                     [sim.burgs[sim.markets[e["b"]]["center"]]["x"], sim.burgs[sim.markets[e["b"]]["center"]]["y"]],
@@ -428,8 +438,19 @@ class AppState:
                 markets=[dict(id=mid, uk=sim.markets[mid]["uk"], inten=round(iv, 2))
                          for mid, iv in ep["markets"].items() if mid in sim.markets],
             ) for ep in w.get("epidemics", [])]
-            markers = [dict(type=m["type"], name=m["name"], x=m["x"], y=m["y"], state=m["state"])
-                       for m in w.get("markers", []) if "volcan" in m["type"].lower()]
+            markers = [dict(
+                id=m.get("id", i + 1),
+                type=m["type"],
+                icon=m.get("icon") or MB.MARKER_TYPES.get(str(m["type"]).lower(), "🌋"),
+                name=m["name"],
+                x=m["x"],
+                y=m["y"],
+                state=m["state"],
+                notes=m.get("notes", ""),
+                custom=bool(m.get("custom")),
+            ) for i, m in enumerate(w.get("markers", []))
+                if m.get("custom") or "volcan" in str(m.get("type", "")).lower()
+                or str(m.get("type", "")).lower() in ("ruins", "dungeon", "portal", "mine", "shrine", "tower", "camp")]
             event_defs = [dict(key=k, title=LD.EVENT_TITLES[k], scope=v["scope"], cat=v["cat"])
                           for k, v in LD.EVENT_TABLE.items()]
             cr = w["crusade"]
@@ -482,7 +503,12 @@ class AppState:
                 is_feria=w["meta"].get("is_feria", True),
                 has_native_economy=w["meta"].get("has_native_economy", True),
                 source_file=source_file,
-                map_version=f"{source_file}|{map_mtime}",
+                map_version=f"{source_file}|{map_mtime}|{w.get('meta', {}).get('map_rev', 1)}",
+                marker_types=MB.MARKER_TYPES,
+                custom_geo_counts={
+                    k: len((w.get("custom_geo") or {}).get(k) or [])
+                    for k in ("land", "lakes", "rivers")
+                },
                 map_divider=w["meta"].get("map_divider", w["meta"].get("divider_x", 1150)),
                 continents=sorted({x["cont"] for x in states_out if x["cont"]}),
                 saved_maps=saved_maps,
@@ -501,9 +527,18 @@ class AppState:
                 config_flags=dict(
                     geography_enabled=bool(w.get("config", {}).get("geography_enabled", True)),
                     special_goods_enabled=bool(w.get("config", {}).get("special_goods_enabled", True)),
+                    auto_infra_enabled=bool(w.get("config", {}).get("auto_infra_enabled", True)),
+                    migration_enabled=bool(w.get("config", {}).get("migration_enabled", True)),
+                    smuggling_enabled=bool(w.get("config", {}).get("smuggling_enabled", True)),
                 ),
                 caravans=caravans_out, trade_routes=routes_out,
                 prospective_roads=RT.recommend_roads(sim, limit=10),
+                party=DT.ensure_party(sim),
+                buildings_catalog=LD.BUILDINGS_CATALOG,
+                pacts=list(w.get("pacts") or []),
+                factions=list(w.get("factions") or []),
+                migration_flows=list(w.get("migration_flows") or []),
+                chronicle_count=len(w.get("chronicle") or []),
                 wars=wars_out, active_events=events_active, epidemics=epidemics,
                 markers=markers, crusade=crusade_out, event_defs=event_defs,
                 journal=w["journal"][-60:][::-1],
@@ -523,6 +558,7 @@ class AppState:
                 pop=round(sim.burgs[b]["pop"] + sim.burgs[b]["rural"]),
                 market_id=sim.burgs[b]["market"], market_uk=sim.markets[sim.burgs[b]["market"]]["uk"],
                 capital=sim.burgs[b]["capital"], port=sim.burgs[b]["port"], walls=sim.burgs[b]["walls"],
+                buildings=list(sim.burgs[b].get("buildings") or []),
                 sat={c: round(v * 100, 0) for c, v in sim.burgs[b].get("sat", {}).items()},
             ) for b in bl[:25]]
             hist = []
@@ -566,6 +602,10 @@ class AppState:
                 army=st["army"], mercs=[m["name"] for m in st.get("mercs", [])],
                 worst=[dict(id=o, uk=sim.sname(o), score=round(sc, 1)) for sc, o in low],
                 best=[dict(id=o, uk=sim.sname(o), score=round(sc, 1)) for sc, o in high],
+                pacts=[dict(id=p.get("id"), kind=p.get("kind"), a=p.get("a"), b=p.get("b"),
+                            a_uk=sim.sname(p.get("a")), b_uk=sim.sname(p.get("b")))
+                       for p in PO.get_pacts(sim, sid)],
+                factions=[f for f in (sim.w.get("factions") or ()) if isinstance(f, dict) and f.get("state") == sid],
                 cities=cities, provinces=provs_out, history=hist, journal=ev,
             )
 
@@ -769,6 +809,13 @@ class AppState:
             elif os.path.exists(self.overrides_file):
                 os.remove(self.overrides_file)
             E.save_world(self.sim.w, self.world_file)
+            if os.path.exists(self.geo_file):
+                try:
+                    os.remove(self.geo_file)
+                except OSError:
+                    pass
+            self._ensure_geo()
+            self.sim.w.setdefault("meta", {})["map_rev"] = int(self.sim.w.get("meta", {}).get("map_rev", 1)) + 1
             ov = self.overview()
             os.remove(latest)
             return dict(ok=True, message=f"Скасовано: {snap.get('label', 'остання дія')}", overview=ov)
@@ -1284,17 +1331,157 @@ class AppState:
             self.save()
             return dict(ok=True, message=self.sim.w["journal"][-1]["text"])
 
-    def end_war(self, war_id):
+    def end_war(self, war_id, terms=None):
         with self.lock:
             war_id = int(war_id)
             wr = next((w for w in self.sim.w["wars"] if w["id"] == war_id), None)
             if not wr:
                 return dict(error="Війну не знайдено")
             self._push_undo(f"мир ({wr['name']})")
-            PO.end_war(self.sim, wr, self._rng())
-            PO.war_pairs(self.sim)
+            PO.negotiate_peace(self.sim, wr, terms=terms, rng=self._rng())
             self.save()
-            return dict(ok=True, message=self.sim.w["journal"][-1]["text"])
+            return dict(ok=True, message=self.sim.w["journal"][-1]["text"], overview=self.overview())
+
+    def diplomacy_data(self):
+        with self.lock:
+            sim = self.sim
+            pacts = [dict(
+                id=p.get("id"), kind=p.get("kind"), a=p.get("a"), b=p.get("b"),
+                a_uk=sim.sname(p.get("a")), b_uk=sim.sname(p.get("b")),
+                since_year=p.get("since_year"), since_month=p.get("since_month"),
+            ) for p in (sim.w.get("pacts") or []) if isinstance(p, dict)]
+            factions = list(sim.w.get("factions") or [])
+            dynasties = []
+            for sid, st in sorted(sim.states.items(), key=lambda kv: -kv[1].get("gdp", 0.0)):
+                PO.ensure_ruler_dynasty(sim, st)
+                r = st.get("ruler") or {}
+                heir = r.get("heir")
+                cs = r.get("consort_state")
+                dynasties.append(dict(
+                    state_id=sid, state_uk=st["uk"], ruler=r.get("name"), age=r.get("age"),
+                    dynasty=r.get("dynasty"), collective=bool(r.get("collective")),
+                    heir=heir.get("name") if isinstance(heir, dict) else None,
+                    heir_age=heir.get("age") if isinstance(heir, dict) else None,
+                    consort_uk=sim.sname(cs) if cs in sim.states else None,
+                ))
+            wars_terms = []
+            for wr in sim.w.get("wars", []):
+                att, dfn = wr.get("attackers", []), wr.get("defenders", [])
+                occ = [dict(id=pid, uk=pr["uk"], owner=pr["state"], owner_uk=sim.sname(pr["state"]),
+                            occupied_by=pr.get("occupied_by"), occ_uk=sim.sname(pr.get("occupied_by")))
+                       for pid, pr in sim.provinces.items()
+                       if pr.get("occupied_by") in (att + dfn) and pr["state"] in (att + dfn)]
+                wars_terms.append(dict(
+                    id=wr["id"], name=wr["name"], score=round(wr.get("score", 0.0), 1),
+                    attackers=[dict(id=x, uk=sim.sname(x)) for x in att],
+                    defenders=[dict(id=x, uk=sim.sname(x)) for x in dfn],
+                    occupied_provs=occ,
+                ))
+            return dict(pacts=pacts, factions=factions, dynasties=dynasties[:40], wars=wars_terms)
+
+    def set_pact(self, a, b, kind, active=True):
+        with self.lock:
+            try:
+                ai, bi = int(a), int(b)
+            except (TypeError, ValueError):
+                return dict(error="Невірні ID держав")
+            self._push_undo(f"пакт {kind}")
+            try:
+                PO.set_pact(self.sim, ai, bi, str(kind), active=bool(active))
+            except ValueError as ex:
+                return dict(error=str(ex))
+            self.save()
+            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else "Пакт оновлено"
+            return dict(ok=True, message=msg, diplomacy=self.diplomacy_data(), overview=self.overview())
+
+    def resolve_faction(self, faction_id, action):
+        with self.lock:
+            self._push_undo(f"рішення щодо фракції {faction_id}")
+            try:
+                res = PO.resolve_faction(self.sim, faction_id, action)
+            except ValueError as ex:
+                return dict(error=str(ex))
+            self.save()
+            return dict(ok=True, message=res["message"], diplomacy=self.diplomacy_data(), overview=self.overview())
+
+    def build_structure(self, burg_id, building_id):
+        with self.lock:
+            self._push_undo(f"будівництво {building_id}")
+            try:
+                _, cost = RT.build_structure(self.sim, int(burg_id), building_id, pay_from_treasury=True)
+            except (ValueError, TypeError) as ex:
+                return dict(error=str(ex))
+            self.save()
+            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else f"Споруду збудовано ({cost:.0f} зм)"
+            return dict(ok=True, message=msg, overview=self.overview())
+
+    def party_data(self):
+        with self.lock:
+            p = DT.ensure_party(self.sim)
+            b = self.sim.burgs.get(p.get("burg_id"), {})
+            return dict(
+                party=p,
+                burg_uk=b.get("uk", "—"),
+                state_uk=self.sim.sname(b.get("state")) if b else "—",
+                asset_catalog=DT.PARTY_ASSET_CATALOG,
+            )
+
+    def party_move(self, to_burg_id, mode=None, consume_supplies=True):
+        with self.lock:
+            self._push_undo("подорож D&D партії")
+            try:
+                res = DT.move_party(self.sim, int(to_burg_id), mode=mode, consume_supplies=bool(consume_supplies))
+            except (ValueError, TypeError, KeyError) as ex:
+                return dict(error=str(ex))
+            self.save()
+            return dict(ok=True, message=f"Партія прибула до {res['route']['to_uk']}", **res, overview=self.overview())
+
+    def party_update(self, **kw):
+        with self.lock:
+            self._push_undo("оновлення D&D партії")
+            p = DT.update_party(self.sim, **kw)
+            self.save()
+            return dict(ok=True, message="Дані партії оновлено", party=p, overview=self.overview())
+
+    def party_asset(self, kind, burg_id=None, name=None):
+        with self.lock:
+            self._push_undo(f"придбання активу партії ({kind})")
+            try:
+                res = DT.buy_party_asset(self.sim, kind, burg_id=burg_id, name=name)
+            except (ValueError, TypeError) as ex:
+                return dict(error=str(ex))
+            self.save()
+            return dict(ok=True, message=f"Придбано: {res['asset']['name']}", **res, overview=self.overview())
+
+    def party_scene(self, burg_id=None, kind="auto"):
+        with self.lock:
+            try:
+                scene = DT.generate_scene(self.sim, burg_id=burg_id, scene_kind=kind)
+                return dict(ok=True, scene=scene)
+            except Exception as ex:
+                return dict(error=str(ex))
+
+    def chronicle_data(self, kind="", limit=120):
+        with self.lock:
+            ch = list(self.sim.w.get("chronicle") or [])
+            if kind:
+                ch = [r for r in ch if r.get("kind") == kind]
+            try:
+                lim = max(1, min(int(limit), 240))
+            except (TypeError, ValueError):
+                lim = 120
+            return dict(entries=ch[-lim:], total=len(ch))
+
+    def sync_obsidian(self, vault=None):
+        with self.lock:
+            self._push_undo("імпорт правок з Obsidian")
+            res = RP.sync_from_obsidian(self.sim, vault=vault or self.vault, overrides_path=self.overrides_file)
+            self.save()
+            return dict(**res, message=f"Імпортовано з Obsidian: оновлено держав — {res['count']}", overview=self.overview())
+
+    def foundry_export_data(self, burg_id=None, out_dir=None):
+        with self.lock:
+            return RP.export_foundry_vtt(self.sim, out_dir=out_dir, burg_id=burg_id)
 
     def set_state_field(self, sid, field, value):
         with self.lock:
@@ -1319,7 +1506,7 @@ class AppState:
             RP.write_all(self.sim, self.vault)
             return dict(ok=True, message="Нотатки Obsidian оновлено")
 
-    def build_road(self, edge_index):
+    def build_road(self, edge_index, target_kind=None):
         with self.lock:
             try:
                 idx = int(edge_index)
@@ -1330,11 +1517,9 @@ class AppState:
             e = self.sim.edges[idx]
             if e.get("sea"):
                 return dict(error="Неможливо прокласти суходільну дорогу по морю")
-            if e.get("kind") == "road":
-                return dict(error="Тракт уже збудовано")
             self._push_undo("будівництво дороги")
             try:
-                _, cost_zm = RT.build_road(self.sim, idx)
+                _, cost_zm = RT.build_road(self.sim, idx, target_kind=target_kind)
             except ValueError as ex:
                 return dict(error=str(ex))
             self.save()
@@ -1351,10 +1536,27 @@ class AppState:
                     over = json.load(f)
             except Exception:
                 over = {}
+        custom_geo = None
+        if str(map_path).lower().endswith(".json"):
+            try:
+                with open(map_path, encoding="utf-8") as f:
+                    raw_doc = json.load(f)
+                if isinstance(raw_doc, dict):
+                    if isinstance(raw_doc.get("feria_custom_geo"), dict):
+                        custom_geo = raw_doc["feria_custom_geo"]
+                    if isinstance(raw_doc.get("feria_overrides"), dict):
+                        for k in ("states", "burgs", "provinces"):
+                            if isinstance(raw_doc["feria_overrides"].get(k), dict):
+                                over.setdefault(k, {}).update(raw_doc["feria_overrides"][k])
+            except Exception:
+                custom_geo = None
         yr = int(year) if year not in (None, "") else LD.START_YEAR
         er = LD.ERA_SHORT if era is None else str(era).strip()
         sd = int(seed) if seed not in (None, "") else 1
         world = WG.build_world(imp, seed=sd, overrides=over, start_year=yr, era=er)
+        if custom_geo:
+            world["custom_geo"] = custom_geo
+            world.setdefault("meta", {})["is_custom_world"] = True
         world = E._intkeys(AC.json_loads(AC.json_dumps_bytes(world, allow_nan=False, compact=True, non_str_keys=True)))
         sim = E.Sim(world, seed=sd)
         WG.calibrate(sim, log=lambda *_: None)
@@ -1369,13 +1571,17 @@ class AppState:
         self.sim = sim
         self.sim.journal_path = self.journal_file
         self.sim.w.setdefault("meta", {})["journal_file"] = self.journal_file
+        if custom_geo:
+            MB.rebuild_custom_geometry(self.sim, self.geo_file)
+        else:
+            geo = IM.extract_map_geometry(map_path, world)
+            IM.save_map_geo(geo, self.geo_file)
         self.save()
-        geo = IM.extract_map_geometry(map_path, world)
-        IM.save_map_geo(geo, self.geo_file)
         return dict(ok=True, message=f"Карту «{world['meta']['world_name']}» завантажено ({E.date_str(world)})",
                     world_name=world["meta"]["world_name"], date=E.date_str(world),
                     states=len(world["states"]), burgs=len(world["burgs"]), markets=len(world["markets"]),
-                    has_native_economy=world["meta"].get("has_native_economy", True))
+                    has_native_economy=world["meta"].get("has_native_economy", True),
+                    overview=self.overview())
 
     def load_map_upload(self, filename, content_b64, year=None, era=None, seed=1):
         with self.lock:
@@ -1427,6 +1633,67 @@ class AppState:
                 return self._init_from_map(target, year=year, era=era, seed=seed)
             except Exception as ex:
                 return dict(error=f"Помилка завантаження карти: {type(ex).__name__}")
+
+    def create_custom_map(self, params):
+        with self.lock:
+            try:
+                self._push_undo("створення нової карти")
+                sim, saved_path = MB.create_custom_world(params, maps_dir=self.maps_dir)
+                if os.path.exists(self.journal_file):
+                    os.remove(self.journal_file)
+                self.sim = sim
+                self.sim.journal_path = self.journal_file
+                self.sim.w.setdefault("meta", {})["journal_file"] = self.journal_file
+                self.sim.log("start", f"Створено власну карту «{self.sim.w['meta']['world_name']}» ({E.date_str(self.sim.w)}).")
+                MB.rebuild_custom_geometry(self.sim, self.geo_file)
+                self.save()
+                return dict(
+                    ok=True,
+                    message=f"Створено нову карту «{self.sim.w['meta']['world_name']}».",
+                    saved_path=saved_path,
+                    overview=self.overview(),
+                )
+            except Exception as ex:
+                return dict(error=f"Помилка створення карти: {ex}")
+
+    def world_entity(self, kind, action, data):
+        with self.lock:
+            self._push_undo(f"редактор світу: {kind}/{action}")
+            res = MB.world_entity_crud(self.sim, kind, action, data, geo_path=self.geo_file)
+            if res.get("error"):
+                return res
+            self.save()
+            res["overview"] = self.overview()
+            return res
+
+    def import_custom_data(self, payload):
+        with self.lock:
+            self._push_undo("імпорт власних даних")
+            res = MB.import_custom_data(self.sim, payload, geo_path=self.geo_file)
+            if res.get("error"):
+                return res
+            self.save()
+            res["overview"] = self.overview()
+            return res
+
+    def export_map_data(self, save_name=None, save_to_library=False):
+        with self.lock:
+            out_path = None
+            if save_to_library or save_name:
+                os.makedirs(self.maps_dir, exist_ok=True)
+                base = MB._slugify(save_name or self.sim.w.get("meta", {}).get("world_name") or "custom_map")
+                out_path = os.path.join(self.maps_dir, f"{base}.json")
+            doc = MB.export_custom_map(self.sim, out_path=out_path)
+            if out_path:
+                self.sim.w.setdefault("meta", {})["source_file"] = os.path.basename(out_path)
+                self.save()
+            return dict(
+                ok=True,
+                saved_path=out_path,
+                filename=os.path.basename(out_path) if out_path else f"{MB._slugify(self.sim.w.get('meta', {}).get('world_name'))}.json",
+                map_data=doc,
+                saved_maps=self._list_saved_maps() if out_path else None,
+            )
 
 
 def make_handler(app: AppState, expected_hosts=None):
@@ -1562,6 +1829,19 @@ def make_handler(app: AppState, expected_hosts=None):
                     self._json(dict(slots=app.list_slots()))
                 elif u.path == "/api/job":
                     self._json(app.job_status(qs.get("id", [""])[0]))
+                elif u.path == "/api/diplomacy":
+                    self._json(app.diplomacy_data())
+                elif u.path == "/api/party":
+                    self._json(app.party_data())
+                elif u.path == "/api/chronicle":
+                    self._json(app.chronicle_data(qs.get("kind", [""])[0], self._qi(qs, "limit", 120)))
+                elif u.path == "/api/foundry_export":
+                    bid = qs.get("burg", [None])[0]
+                    self._json(app.foundry_export_data(burg_id=int(bid) if bid and str(bid).isdigit() else None))
+                elif u.path == "/api/export_map":
+                    save_flag = str(qs.get("save", ["0"])[0]).lower() in ("1", "true", "yes")
+                    mname = qs.get("name", [None])[0]
+                    self._json(app.export_map_data(save_name=mname, save_to_library=save_flag))
                 else:
                     self._json({"error": "Not found"}, 404)
             except ValueError as ex:
@@ -1579,7 +1859,10 @@ def make_handler(app: AppState, expected_hosts=None):
                     "/api/set_state", "/api/override", "/api/set_config", "/api/event_choice",
                     "/api/quest_accept", "/api/quest_complete", "/api/shop_buy", "/api/npc",
                     "/api/fork", "/api/save_slot", "/api/load_slot", "/api/delete_slot",
-                    "/api/report", "/api/build_road", "/api/upload_map", "/api/switch_map",
+                    "/api/report", "/api/build_road", "/api/build_structure", "/api/pact",
+                    "/api/resolve_faction", "/api/party_move", "/api/party_update", "/api/party_asset",
+                    "/api/party_scene", "/api/sync_obsidian", "/api/upload_map", "/api/switch_map",
+                    "/api/create_map", "/api/world_entity", "/api/import_data",
                 }
                 if path not in post_paths:
                     self._json({"error": "Not found"}, 404)
@@ -1592,7 +1875,29 @@ def make_handler(app: AppState, expected_hosts=None):
                 elif path == "/api/step_async":
                     self._json(app.step_async(body.get("months", 1), body.get("report", False)))
                 elif path == "/api/build_road":
-                    self._json(app.build_road(body.get("edge_index")))
+                    self._json(app.build_road(body.get("edge_index"), target_kind=body.get("target_kind")))
+                elif path == "/api/build_structure":
+                    self._json(app.build_structure(body.get("burg_id") or body.get("burg"), body.get("building_id")))
+                elif path == "/api/pact":
+                    self._json(app.set_pact(body.get("a"), body.get("b"), body.get("kind"), active=body.get("active", True)))
+                elif path == "/api/resolve_faction":
+                    self._json(app.resolve_faction(body.get("faction_id"), body.get("action")))
+                elif path == "/api/party_move":
+                    self._json(app.party_move(body.get("to_burg_id") or body.get("burg_id"),
+                                              mode=body.get("mode"), consume_supplies=body.get("consume_supplies", True)))
+                elif path == "/api/party_update":
+                    self._json(app.party_update(
+                        name=body.get("name"), level=body.get("level"), mode=body.get("mode"),
+                        gold_delta=body.get("gold_delta"), gold_zm=body.get("gold_zm"),
+                        supplies_delta=body.get("supplies_delta"), supplies_days=body.get("supplies_days"),
+                        rep_scope=body.get("rep_scope"), rep_target=body.get("rep_target"), rep_delta=body.get("rep_delta"),
+                    ))
+                elif path == "/api/party_asset":
+                    self._json(app.party_asset(body.get("kind"), burg_id=body.get("burg_id"), name=body.get("name")))
+                elif path == "/api/party_scene":
+                    self._json(app.party_scene(burg_id=body.get("burg_id"), kind=body.get("kind", "auto")))
+                elif path == "/api/sync_obsidian":
+                    self._json(app.sync_obsidian(vault=body.get("vault")))
                 elif path == "/api/undo":
                     self._json(app.undo())
                 elif path == "/api/fire":
@@ -1600,7 +1905,7 @@ def make_handler(app: AppState, expected_hosts=None):
                 elif path == "/api/declare":
                     self._json(app.declare_war(body.get("a"), body.get("b")))
                 elif path == "/api/peace":
-                    self._json(app.end_war(body.get("war_id")))
+                    self._json(app.end_war(body.get("war_id"), terms=body.get("terms")))
                 elif path == "/api/set_state":
                     self._json(app.set_state_field(body.get("id"), body.get("field"), body.get("value")))
                 elif path == "/api/override":
@@ -1632,6 +1937,12 @@ def make_handler(app: AppState, expected_hosts=None):
                                                    body.get("year"), body.get("era"), body.get("seed", 1)))
                 elif path == "/api/switch_map":
                     self._json(app.switch_map(body.get("path", ""), body.get("year"), body.get("era"), body.get("seed", 1)))
+                elif path == "/api/create_map":
+                    self._json(app.create_custom_map(body))
+                elif path == "/api/world_entity":
+                    self._json(app.world_entity(body.get("kind"), body.get("action"), body.get("data", {})))
+                elif path == "/api/import_data":
+                    self._json(app.import_custom_data(body))
                 else:
                     self._json({"error": "Not found"}, 404)
             except ValueError as ex:

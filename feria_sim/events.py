@@ -426,6 +426,13 @@ def apply_event_choice(sim, uid, choice_id):
     ev = next((e for e in active if isinstance(e, dict) and str(e.get("uid")) == str(uid)), None)
     if ev is None or ev.get("resolved"):
         return False
+    if ev.get("key") == "faction_ultimatum" and ev.get("faction_id"):
+        try:
+            res = PO.resolve_faction(sim, ev["faction_id"], choice_id)
+            if res.get("ok"):
+                return True
+        except ValueError:
+            pass
     table = getattr(LD, "EVENT_CHOICES", {})
     if not isinstance(table, dict):
         return False

@@ -173,6 +173,129 @@ def rel_label(score):
     return "Enemy"
 
 
+# ---------------------------------------------------------------------------
+# Дипломатичні пакти (союз, торговий пакт, ембарго)
+# ---------------------------------------------------------------------------
+_PACT_LABELS = {"alliance": "Оборонний союз", "trade_pact": "Торговий пакт", "embargo": "Торгове ембарго"}
+
+
+def get_pacts(sim, sid=None, kind=None):
+    out = []
+    for p in sim.w.get("pacts") or ():
+        if not isinstance(p, dict):
+            continue
+        if kind and p.get("kind") != kind:
+            continue
+        if sid is not None and sid not in (p.get("a"), p.get("b")):
+            continue
+        out.append(p)
+    return out
+
+
+def has_pact(sim, a, b, kind):
+    if a == b:
+        return False
+    lo, hi = min(a, b), max(a, b)
+    for p in sim.w.get("pacts") or ():
+        if isinstance(p, dict) and p.get("kind") == kind and min(p.get("a", -1), p.get("b", -1)) == lo and max(p.get("a", -1), p.get("b", -1)) == hi:
+            return True
+    return False
+
+
+def has_alliance(sim, a, b):
+    return has_pact(sim, a, b, "alliance")
+
+
+def has_trade_pact(sim, a, b):
+    return has_pact(sim, a, b, "trade_pact")
+
+
+def has_embargo(sim, a, b):
+    return has_pact(sim, a, b, "embargo")
+
+
+def set_pact(sim, a, b, kind, active=True, log_msg=True):
+    """Створює або скасовує дипломатичний пакт між державами a та b."""
+    a, b = int(a), int(b)
+    if a == b or a not in sim.states or b not in sim.states:
+        raise ValueError("Невірні держави для пакту")
+    if kind not in _PACT_LABELS:
+        raise ValueError("Невідомий тип пакту (alliance, trade_pact, embargo)")
+    w = sim.w
+    pacts = w.setdefault("pacts", [])
+    lo, hi = min(a, b), max(a, b)
+    existing = next((p for p in pacts if isinstance(p, dict) and p.get("kind") == kind
+                     and min(p.get("a", -1), p.get("b", -1)) == lo and max(p.get("a", -1), p.get("b", -1)) == hi), None)
+    if not active:
+        if existing is None:
+            return None
+        pacts.remove(existing)
+        if hasattr(sim, "_index_pacts"):
+            sim._index_pacts()
+        delta = {"alliance": -12.0, "trade_pact": -5.0, "embargo": 10.0}[kind]
+        rel_add(sim, a, b, delta)
+        if log_msg:
+            sim.log("diplomacy", f"{_PACT_LABELS[kind]} між {sim.sname(a)} та {sim.sname(b)} розірвано.", states=[a, b], sev=2)
+        return existing
+    if existing is not None:
+        return existing
+    # Конфліктні пакти знімаються
+    if kind == "embargo":
+        for ck in ("alliance", "trade_pact"):
+            set_pact(sim, a, b, ck, active=False, log_msg=False)
+    else:
+        set_pact(sim, a, b, "embargo", active=False, log_msg=False)
+    seq = _finite_int(w.get("_pact_seq", 0), 0) + 1
+    used = {_finite_int(p.get("id", 0), 0) for p in pacts if isinstance(p, dict)}
+    while seq in used:
+        seq += 1
+    w["_pact_seq"] = seq
+    rec = dict(
+        id=seq, kind=kind, a=lo, b=hi,
+        since_year=w["date"]["year"], since_month=w["date"]["month"],
+    )
+    pacts.append(rec)
+    if hasattr(sim, "_index_pacts"):
+        sim._index_pacts()
+    delta = {"alliance": 16.0, "trade_pact": 8.0, "embargo": -25.0}[kind]
+    rel_add(sim, a, b, delta)
+    if log_msg:
+        sim.log("diplomacy", f"{sim.sname(a)} та {sim.sname(b)} уклали: {_PACT_LABELS[kind]}.", states=[a, b], sev=2)
+    return rec
+
+
+def ensure_ruler_dynasty(sim, st, rng=None):
+    """Гарантує наявність династії й спадкоємця для монархій та сумісність старих збережень."""
+    r = st.get("ruler")
+    if not isinstance(r, dict):
+        return
+    if r.get("collective"):
+        r.setdefault("dynasty", st.get("gov_text") or "Колективна рада")
+        r.setdefault("heir", None)
+        r.setdefault("consort_state", None)
+        return
+    if "dynasty" not in r or not r.get("dynasty"):
+        parts = str(r.get("name") or "Корони").split()
+        surname = parts[-1] if parts else "Корони"
+        r["dynasty"] = f"Дім {surname}"
+    r.setdefault("consort_state", None)
+    if "heir" not in r:
+        rng = rng or getattr(sim, "rng", None) or random.Random(st.get("id", 1))
+        if rng.random() < 0.82:
+            from .worldgen import _make_name
+            r_age = _finite_int(r.get("age"), 38, 18, 90)
+            h_age = max(1, min(r_age - 16, rng.randint(1, 24)))
+            title = str(r.get("name") or "").split()[0] or "Спадкоємець"
+            r["heir"] = dict(
+                name=f"{title} {_make_name(rng, st.get('culture_name', 'Wildlands'))}",
+                age=h_age,
+                traits=rng.sample(LD.RANDOM_TRAIT_POOL, 2),
+                claim=rng.randint(75, 95),
+            )
+        else:
+            r["heir"] = None
+
+
 def state_power(sim, sid, land=True):
     st = sim.states[sid]
     p = 0.0
@@ -380,12 +503,19 @@ def step_politics(sim, rng):
     pairs = war_pairs(sim)
     _ensure_valid_capitals(sim)
     sync_ruler_fields(sim)
-    for st in sim.states.values():
+    for sid, st in sim.states.items():
         decay_tech(sim, st)
+        ensure_ruler_dynasty(sim, st, rng)
+        # Магічні башти / Академії прискорюють розвиток технологій
+        mt_count = sum(1 for bid in sim.state_burgs.get(sid, [])
+                       if "mage_tower" in (sim.burgs.get(bid, {}).get("buildings") or ()))
+        if mt_count:
+            st["tech"] = round(clamp_tech(sim, _finite_num(st.get("tech"), 1.0) + 0.0025 * min(mt_count, 4)), 4)
     step_alert(sim, rng)
     step_diplomacy(sim, rng)
     step_stability(sim, rng)
     step_governors(sim, rng)
+    step_factions(sim, rng)
     step_army_recovery(sim, rng)
     step_wars(sim, rng)
     step_declarations(sim, rng)
@@ -508,6 +638,21 @@ def step_diplomacy(sim, rng):
                     sim.log("diplomacy", f"Відносини {sa['uk']} і {sb['uk']} зруйновані: відкрита ворожнеча.", states=[a, b])
                 elif la == "Ally":
                     sim.log("diplomacy", f"Союз {sa['uk']} і {sb['uk']} розірвано.", states=[a, b])
+            # ШІ-пакти (оборонні союзи, торгові пакти, ембарго)
+            war_now = (min(a, b), max(a, b)) in w["war_pairs"]
+            if not war_now:
+                if new >= 82.0 and not has_alliance(sim, a, b) and rng.random() < 0.025:
+                    set_pact(sim, a, b, "alliance", active=True)
+                elif new >= 62.0 and tv > 0 and not has_trade_pact(sim, a, b) and rng.random() < 0.04:
+                    set_pact(sim, a, b, "trade_pact", active=True)
+                elif new <= -55.0 and not has_embargo(sim, a, b) and rng.random() < 0.03:
+                    set_pact(sim, a, b, "embargo", active=True)
+                if has_alliance(sim, a, b) and new < 0.0:
+                    set_pact(sim, a, b, "alliance", active=False)
+                if has_trade_pact(sim, a, b) and new < -20.0:
+                    set_pact(sim, a, b, "trade_pact", active=False)
+                if has_embargo(sim, a, b) and new > 15.0:
+                    set_pact(sim, a, b, "embargo", active=False)
 
 
 def step_stability(sim, rng):
@@ -520,9 +665,11 @@ def step_stability(sim, rng):
         st["war_exhaustion"] = clamp(st["war_exhaustion"] + (2.0 if at_war else -1.5), 0, 100)
         taxp = max(0.0, st["tax_mult"] * sim.mm("state", sid, "tax") / tax_norm - 1.15) * 12
         debt_pen = min(12.0, st["debt"] / max(st["rev0"], 1.0) * 1.5)
+        hosp_bonus = 0.8 * min(3, sum(1 for bid in sim.state_burgs.get(sid, [])
+                                       if "hospital" in (sim.burgs.get(bid, {}).get("buildings") or ())))
         target = gp["stab_base"] + 28 * (st["food_sat"] - 0.95) + 12 * (st["lux_sat"] - 0.8) \
             - (0.22 / max(war_tol, 0.4)) * st["war_exhaustion"] - taxp - debt_pen \
-            + (st["legitimacy"] - 60) * 0.15 + sim.ma("state", sid, "stab")
+            + (st["legitimacy"] - 60) * 0.15 + hosp_bonus + sim.ma("state", sid, "stab")
         st["stability"] = clamp(st["stability"] + 0.12 * (target - st["stability"]), 0, 100)
         # Legitimacy follows a soft target tied to how well the state is run.
         # The old hard step (+0.05 above 60 stability, -0.08 below) pinned
@@ -588,7 +735,7 @@ def step_declarations(sim, rng):
         for t in st["neighbors"]:
             if t not in sim.states or t == sid:
                 continue
-            if truce_active(sim, sid, t) or in_war_between(sim, sid, t):
+            if truce_active(sim, sid, t) or in_war_between(sim, sid, t) or has_alliance(sim, sid, t):
                 continue
             if any([min(sid, t), max(sid, t)] == [min(a, b), max(a, b)] for a, b in w["vassals"]):
                 continue
@@ -655,7 +802,8 @@ def declare_war(sim, a, d, rng, name=None, casus=None):
                 continue
             if in_war_between(sim, o, a) or in_war_between(sim, o, d):
                 continue
-            if (rel >= 75 and rel_enemy < 20 and rng.random() < 0.5) or (vassal and rng.random() < 0.9):
+            defensive_pact = (side is defenders) and has_alliance(sim, s2, o)
+            if defensive_pact or (rel >= 75 and rel_enemy < 20 and rng.random() < 0.5) or (vassal and rng.random() < 0.9):
                 side.append(o)
     # не більш ніж по 3 союзники
     attackers, defenders = attackers[:4], defenders[:4]
@@ -959,6 +1107,7 @@ def step_provincial_front(sim, wr, winners=None, losers=None, rng=None):
     for tr_k in gov.get("traits", []):
         gov_def *= LD.GOVERNOR_TRAITS.get(tr_k, {}).get("siege_def", 1.0)
     defense = (1.0 + (0.35 if cb.get("walls") else 0.0) + (0.35 if cb.get("citadel") else 0.0)
+               + (0.45 if "citadel_fort" in (cb.get("buildings") or ()) else 0.0)
                + (0.25 if cb.get("capital") else 0.0)) * gov_def
 
     betrayal = gov.get("loyalty", 70.0) < 25.0 and rng.random() < 0.35
@@ -1007,22 +1156,46 @@ def capture_burg(sim, wr, winners, losers, rng):
     return step_provincial_front(sim, wr, winners, losers, rng)
 
 
-def end_war(sim, wr, rng):
+def end_war(sim, wr, rng, terms=None):
     w = sim.w
+    rng = rng or sim.rng
     s = wr["score"]
-    att_won = s >= 20
-    def_won = s <= -20
     tick = sim.tick_index()
     lead_a, lead_d = wr["attackers"][0], wr["defenders"][0]
-    if att_won:
-        winner, loser = lead_a, lead_d
-        win_side, lose_side = wr["attackers"], wr["defenders"]
-    elif def_won:
-        winner, loser = lead_d, lead_a
-        win_side, lose_side = wr["defenders"], wr["attackers"]
-    else:
+    mode = str((terms or {}).get("mode") or "auto") if isinstance(terms, dict) else "auto"
+    truce_m = _finite_int((terms or {}).get("truce_months"), 36, 1, 240) if isinstance(terms, dict) else 36
+
+    if mode == "white_peace":
+        att_won = def_won = False
         winner = loser = None
         win_side = lose_side = []
+    elif mode == "custom":
+        req_w = terms.get("winner") if isinstance(terms, dict) else None
+        if req_w in wr["attackers"]:
+            att_won, def_won = True, False
+        elif req_w in wr["defenders"]:
+            att_won, def_won = False, True
+        else:
+            att_won = s >= 0
+            def_won = not att_won
+        if att_won:
+            winner, loser = (req_w if req_w in wr["attackers"] else lead_a), lead_d
+            win_side, lose_side = wr["attackers"], wr["defenders"]
+        else:
+            winner, loser = (req_w if req_w in wr["defenders"] else lead_d), lead_a
+            win_side, lose_side = wr["defenders"], wr["attackers"]
+    else:
+        att_won = s >= 20
+        def_won = s <= -20
+        if att_won:
+            winner, loser = lead_a, lead_d
+            win_side, lose_side = wr["attackers"], wr["defenders"]
+        elif def_won:
+            winner, loser = lead_d, lead_a
+            win_side, lose_side = wr["defenders"], wr["attackers"]
+        else:
+            winner = loser = None
+            win_side = lose_side = []
 
     annexed_names = []
     if winner:
@@ -1035,28 +1208,44 @@ def end_war(sim, wr, rng):
                     if bid in sim.burgs:
                         sim.burgs[bid]["occupied_by"] = None
 
-        # 2) Зібрати провінції переможених, окуповані переможцями
+        # 2) Анексія провінцій (ручний вибір ГМ або авто-розрахунок)
         occ_provs = [pr for pr in sim.provinces.values()
                      if pr["state"] in lose_side and pr.get("occupied_by") in win_side]
-        max_annex = len(occ_provs) if abs(s) >= 65 else (max(1, int(abs(s) // 22)) if occ_provs else 0)
-        occ_provs.sort(key=lambda pr: (
-            0 if pr.get("core_state") in win_side else 1,
-            1 if sim.states.get(pr["state"], {}).get("capital") in pr.get("burgs", []) else 0,
-            -len(pr.get("burgs", [])),
-        ))
         annexed_pids = set()
-        for pr in occ_provs:
-            if len(annexed_pids) >= max_annex:
-                break
-            st_los = sim.states.get(pr["state"])
-            is_cap_prov = st_los and st_los["capital"] in pr.get("burgs", [])
-            other_provs = [pid for pid in sim.state_provinces.get(pr["state"], []) if pid != pr["id"] and pid not in annexed_pids]
-            if is_cap_prov and abs(s) < 75 and other_provs:
-                continue
-            new_owner = pr.get("occupied_by") or winner
-            annex_province(sim, pr["id"], new_owner, rng)
-            annexed_pids.add(pr["id"])
-            annexed_names.append(pr["uk"])
+        if mode == "custom":
+            req_annex = set()
+            for raw_pid in (terms.get("annex_provs") or ()):
+                try:
+                    req_annex.add(int(raw_pid))
+                except (TypeError, ValueError):
+                    pass
+            for pid in sorted(req_annex):
+                pr = sim.provinces.get(pid)
+                if not pr or pr["state"] not in lose_side:
+                    continue
+                new_owner = pr.get("occupied_by") if pr.get("occupied_by") in win_side else winner
+                annex_province(sim, pr["id"], new_owner, rng)
+                annexed_pids.add(pr["id"])
+                annexed_names.append(pr["uk"])
+        else:
+            max_annex = len(occ_provs) if abs(s) >= 65 else (max(1, int(abs(s) // 22)) if occ_provs else 0)
+            occ_provs.sort(key=lambda pr: (
+                0 if pr.get("core_state") in win_side else 1,
+                1 if sim.states.get(pr["state"], {}).get("capital") in pr.get("burgs", []) else 0,
+                -len(pr.get("burgs", [])),
+            ))
+            for pr in occ_provs:
+                if len(annexed_pids) >= max_annex:
+                    break
+                st_los = sim.states.get(pr["state"])
+                is_cap_prov = st_los and st_los["capital"] in pr.get("burgs", [])
+                other_provs = [pid for pid in sim.state_provinces.get(pr["state"], []) if pid != pr["id"] and pid not in annexed_pids]
+                if is_cap_prov and abs(s) < 75 and other_provs:
+                    continue
+                new_owner = pr.get("occupied_by") or winner
+                annex_province(sim, pr["id"], new_owner, rng)
+                annexed_pids.add(pr["id"])
+                annexed_names.append(pr["uk"])
 
         # Неанексовані окуповані провінції повертаються власнику
         for pr in occ_provs:
@@ -1073,8 +1262,16 @@ def end_war(sim, wr, rng):
         refresh_neighbors(sim)
 
         sw, sl = sim.states[winner], sim.states[loser]
-        rep = max(0.0, _finite_num(sl.get("treasury", 0.0), 0.0) * 0.2)
-        sl["treasury"] = max(0.0, _finite_num(sl.get("treasury", 0.0), 0.0) - rep)
+        sl_tr = max(0.0, _finite_num(sl.get("treasury", 0.0), 0.0))
+        if mode == "custom" and isinstance(terms, dict):
+            if "reparations" in terms and terms.get("reparations") not in (None, ""):
+                rep = clamp(_finite_num(terms["reparations"], 0.0), 0.0, sl_tr)
+            else:
+                pct = clamp(_finite_num(terms.get("reparations_pct"), 20.0), 0.0, 50.0) / 100.0
+                rep = sl_tr * pct
+        else:
+            rep = sl_tr * 0.2
+        sl["treasury"] = max(0.0, sl_tr - rep)
         sw["income_once"] = _finite_num(sw.get("income_once", 0.0), 0.0) + rep
         sl["legitimacy"] = clamp(sl["legitimacy"] - 6, 0, 100)
         txt = f"{wr['name']} завершено перемогою {sim.sname(winner)}; {sim.sname(loser)} сплатить контрибуцію {LD.fmt_coins(rep)}."
@@ -1085,20 +1282,22 @@ def end_war(sim, wr, rng):
             sim.log("war", txt, states=[winner, loser], war=wr["id"], sev=3)
         else:
             sim.log("war", txt, states=[winner, loser], war=wr["id"], sev=3)
-            if rng.random() < 0.3 and [loser, winner] not in w["vassals"] and sim.states[loser]["legitimacy"] < 45:
+            do_vassal = bool(terms.get("vassalize")) if (mode == "custom" and isinstance(terms, dict) and "vassalize" in terms) else (
+                rng.random() < 0.3 and sim.states[loser]["legitimacy"] < 45
+            )
+            if do_vassal and [loser, winner] not in w["vassals"]:
                 w["vassals"].append([loser, winner])
                 rel_add(sim, winner, loser, 40)
                 sim.log("diplomacy", f"{sim.sname(loser)} стає васалом {sim.sname(winner)}.", states=[loser, winner], sev=2)
     else:
         # Білий мир — повернення всіх окупованих провінцій
         for pr in sim.provinces.values():
-            if pr.get("occupied_by") in (wr["attackers"] + wr["defenders"]) or pr["state"] in (wr["attackers"] + wr["defenders"]):
-                if pr.get("occupied_by") in (wr["attackers"] + wr["defenders"]):
-                    pr["occupied_by"] = None
-                    pr["siege"] = 0.0
-                    for bid in pr.get("burgs", []):
-                        if bid in sim.burgs:
-                            sim.burgs[bid]["occupied_by"] = None
+            if pr.get("occupied_by") in (wr["attackers"] + wr["defenders"]):
+                pr["occupied_by"] = None
+                pr["siege"] = 0.0
+                for bid in pr.get("burgs", []):
+                    if bid in sim.burgs:
+                        sim.burgs[bid]["occupied_by"] = None
         sim.log("war", f"{wr['name']} завершується перемир'ям (status quo): усі окуповані провінції повернуто.",
                 states=wr["attackers"] + wr["defenders"], war=wr["id"], sev=2)
 
@@ -1106,13 +1305,143 @@ def end_war(sim, wr, rng):
         for d in wr["defenders"]:
             if a not in sim.states or d not in sim.states:
                 continue
-            sim.states[a].setdefault("truce", {})[d] = tick + 36
-            sim.states[d].setdefault("truce", {})[a] = tick + 36
+            sim.states[a].setdefault("truce", {})[d] = tick + truce_m
+            sim.states[d].setdefault("truce", {})[a] = tick + truce_m
             rel_add(sim, a, d, 20)
     w["war_history"].append(dict(name=wr["name"], start=wr["start_year"], end=w["date"]["year"],
                                  attacker=lead_a, defender=lead_d, result=("attacker" if att_won else "defender" if def_won else "draw"),
                                  captured=list(wr["captured"]), annexed=annexed_names))
     w["wars"].remove(wr)
+
+
+def negotiate_peace(sim, war_id, terms=None, rng=None):
+    """Інтерактивний конструктор мирної угоди за ID війни або об'єктом війни."""
+    if isinstance(war_id, dict):
+        wr = war_id
+    else:
+        wid = _finite_int(war_id, -1)
+        wr = next((x for x in sim.w.get("wars", []) if _finite_int(x.get("id"), -2) == wid), None)
+    if wr is None:
+        raise ValueError("Війну не знайдено")
+    name = wr.get("name", f"Війна #{wr.get('id')}")
+    end_war(sim, wr, rng or sim.rng, terms=terms)
+    war_pairs(sim)
+    return dict(ok=True, war_name=name)
+
+
+def step_factions(sim, rng):
+    """Фракції нелояльних намісників (автономісти, претенденти, податковий бунт) та ультиматуми."""
+    w = sim.w
+    existing = {f.get("id"): f for f in (w.get("factions") or ()) if isinstance(f, dict) and f.get("id")}
+    new_factions = []
+    for sid, st in sim.states.items():
+        if st.get("extinct"):
+            continue
+        disloyal = []
+        for pid in sim.state_provinces.get(sid, []):
+            pr = sim.provinces.get(pid)
+            if not pr or pr.get("occupied_by"):
+                continue
+            loy = _finite_num((pr.get("governor") or {}).get("loyalty"), 70.0)
+            if loy < 40.0:
+                disloyal.append(pid)
+        min_need = 1 if len(sim.state_provinces.get(sid, [])) <= 4 else 2
+        if len(disloyal) < min_need:
+            continue
+        if _finite_num(st.get("tax_mult"), 1.0) > 1.25:
+            kind, title = "tax_revolt", "Союз проти поборів"
+        elif _finite_num(st.get("legitimacy"), 60.0) < 45.0:
+            kind, title = "pretender", "Фракція претендента на трон"
+        else:
+            kind, title = "autonomist", "Ліга автономії провінцій"
+        fid = f"fac_{sid}_{kind}"
+        old = existing.get(fid)
+        ready = min(100.0, (_finite_num(old.get("ultimatum_readiness"), 15.0) if old else 15.0) + rng.uniform(8.0, 18.0))
+        total_p = max(1, len(sim.state_provinces.get(sid, [])))
+        fac = dict(
+            id=fid,
+            state=sid,
+            state_uk=st["uk"],
+            kind=kind,
+            name=f"{title} ({st['uk']})",
+            provinces=disloyal,
+            power_share=round(len(disloyal) / total_p, 2),
+            ultimatum_readiness=round(ready, 1),
+        )
+        new_factions.append(fac)
+        if old is None:
+            sim.log("unrest", f"У державі {st['uk']} сформувалася фракція намісників: «{title}» ({len(disloyal)} провінцій).",
+                    state=sid, sev=2)
+        if ready >= 100.0:
+            active = w.setdefault("active_events", [])
+            has_ev = any(isinstance(e, dict) and e.get("faction_id") == fid for e in active)
+            if not has_ev:
+                from .events import _reconcile_event_seq
+                _reconcile_event_seq(w, active)
+                uid = _finite_int(w.get("_event_seq", 0), 0) + 1
+                w["_event_seq"] = uid
+                active.append(dict(
+                    uid=uid, key="faction_ultimatum", title="Ультиматум фракції намісників",
+                    target=st["uk"], sev=3, until=sim.tick_index() + 6,
+                    text=f"Фракція «{title}» у {st['uk']} вимагає поступок від корони ({len(disloyal)} провінцій готові до повстання).",
+                    states=[sid], scope="state", faction_id=fid,
+                ))
+                sim.log("unrest", f"УЛЬТИМАТУМ у {st['uk']}: {fac['name']} висуває вимоги короні!", state=sid, sev=3)
+    w["factions"] = new_factions
+
+
+def resolve_faction(sim, faction_id, action):
+    """Розв'язує ультиматум чи активну фракцію намісників."""
+    factions = sim.w.get("factions") or []
+    fac = next((f for f in factions if isinstance(f, dict) and str(f.get("id")) == str(faction_id)), None)
+    if fac is None:
+        raise ValueError("Фракцію не знайдено")
+    sid = fac["state"]
+    st = sim.states.get(sid)
+    if not st:
+        raise ValueError("Державу не знайдено")
+    act = str(action)
+    if act == "concede_tax":
+        st["tax_mult"] = round(clamp(_finite_num(st.get("tax_mult"), 1.0) - 0.15, 0.6, 1.6), 3)
+        st["legitimacy"] = round(clamp(_finite_num(st.get("legitimacy"), 60.0) - 8.0, 10.0, 100.0), 1)
+        for pid in fac.get("provinces") or ():
+            gov = (sim.provinces.get(pid) or {}).get("governor")
+            if gov:
+                gov["loyalty"] = round(min(100.0, _finite_num(gov.get("loyalty"), 40.0) + 25.0), 1)
+        msg = f"{st['uk']}: корона пішла на поступки фракції «{fac['name']}» (податки -15%)."
+    elif act == "bribe_leaders":
+        cost = round(_finite_num(st.get("rev0"), 100.0) * 1.5, 1)
+        tr = _finite_num(st.get("treasury"), 0.0)
+        if tr >= cost:
+            st["treasury"] = round(tr - cost, 2)
+        else:
+            st["treasury"] = 0.0
+            st["debt"] = round(_finite_num(st.get("debt"), 0.0) + (cost - tr), 2)
+        for pid in fac.get("provinces") or ():
+            gov = (sim.provinces.get(pid) or {}).get("governor")
+            if gov:
+                gov["loyalty"] = round(min(100.0, _finite_num(gov.get("loyalty"), 40.0) + 22.0), 1)
+        msg = f"{st['uk']}: ватажків фракції «{fac['name']}» підкуплено за {LD.fmt_coins(cost)}."
+    elif act == "crush_revolt":
+        for u in list(st.get("army") or ()):
+            st["army"][u] = int(st["army"][u] * 0.92)
+        st["legitimacy"] = round(clamp(_finite_num(st.get("legitimacy"), 60.0) + 4.0, 10.0, 100.0), 1)
+        for pid in fac.get("provinces") or ():
+            pr = sim.provinces.get(pid) or {}
+            gov = pr.get("governor")
+            if gov:
+                gov["loyalty"] = 58.0
+            cb = pr.get("burg")
+            if cb in sim.burgs:
+                sim.add_mod("burg", cb, "prod_all", 0.85, 4, "faction_crackdown")
+        msg = f"{st['uk']}: заколот фракції «{fac['name']}» придушено військом."
+    else:
+        raise ValueError("Невідома дія для фракції")
+    factions.remove(fac)
+    sim.w["active_events"] = [e for e in (sim.w.get("active_events") or ())
+                               if not (isinstance(e, dict) and e.get("faction_id") == fac["id"])]
+    sim.log("politics", msg, state=sid, sev=2)
+    return dict(ok=True, message=msg)
 
 
 def step_mercs(sim, rng):
@@ -1139,26 +1468,71 @@ def step_rulers(sim, rng):
     w = sim.w
     if w["date"]["month"] != 1:
         return
+    from .worldgen import _make_name
     for sid, st in sim.states.items():
         r = st["ruler"]
-        if r["collective"]:
+        ensure_ruler_dynasty(sim, st, rng)
+        if r.get("collective"):
             continue
-        r["age"] += 1
+        r["age"] = _finite_int(r.get("age"), 35, 1, 120) + 1
+        heir = r.get("heir")
+        if isinstance(heir, dict):
+            heir["age"] = _finite_int(heir.get("age"), 10, 0, 100) + 1
+        elif rng.random() < 0.22:
+            title = str(r.get("name") or "").split(" ")[0] or "Спадкоємець"
+            r["heir"] = dict(
+                name=f"{title} {_make_name(rng, st['culture_name'])}",
+                age=1, traits=rng.sample(LD.RANDOM_TRAIT_POOL, 2), claim=rng.randint(75, 95),
+            )
+            heir = r["heir"]
+
+        # Можливість династичного шлюбу між дружніми монархіями
+        if r.get("consort_state") is None and rng.random() < 0.025:
+            cand = [o for o in st.get("neighbors", [])
+                    if o in sim.states and not sim.states[o].get("extinct")
+                    and not (sim.states[o].get("ruler") or {}).get("collective")
+                    and rel_get(sim, sid, o) >= 65.0 and not in_war_between(sim, sid, o)]
+            if cand:
+                partner = rng.choice(cand)
+                r["consort_state"] = partner
+                sim.states[partner].get("ruler", {})["consort_state"] = sid
+                set_pact(sim, sid, partner, "alliance", active=True)
+                sim.log("diplomacy", f"Династичний шлюб між {r.get('dynasty', st['uk'])} ({st['uk']}) та {sim.sname(partner)} скріплює союз!",
+                        states=[sid, partner], sev=2)
+
         p = max(0.0, (r["age"] - 55) * 0.004) + 0.003
         if rng.random() < p:
-            from .worldgen import _make_name
             cult = st["culture_name"]
             old = r["name"]
             title = old.split(" ")[0] if " " in old else "Правитель"
-            new_name = f"{title} {_make_name(rng, cult)}"
-            r["name"], r["age"] = new_name, rng.randint(19, 45)
-            r["traits"] = rng.sample(LD.RANDOM_TRAIT_POOL, 2)
-            cris = rng.random() < 0.35
-            sim.log("politics", f"Помер правитель держави {st['uk']} ({old}). Новий володар — {new_name}." +
-                    (" Престолонаслідування спірне." if cris else ""), state=sid, sev=2)
-            if cris:
-                sim.add_mod("state", sid, "stab", -4, 8, "succession", kind="add")
-                st["legitimacy"] = clamp(st["legitimacy"] - 12, 10, 100)
+            heir = r.get("heir")
+            if isinstance(heir, dict):
+                h_age = _finite_int(heir.get("age"), 18, 0, 100)
+                if h_age >= 16:
+                    r["name"] = heir["name"]
+                    r["age"] = h_age
+                    r["traits"] = list(heir.get("traits") or rng.sample(LD.RANDOM_TRAIT_POOL, 2))
+                    r["heir"] = None
+                    st["legitimacy"] = clamp(st["legitimacy"] + 4, 10, 100)
+                    sim.log("politics", f"Помер правитель держави {st['uk']} ({old}). Престол успадкував {r['name']} ({r.get('dynasty', '')}).",
+                            state=sid, sev=2)
+                else:
+                    r["name"] = f"Регентська рада при {heir['name']}"
+                    r["age"] = 35
+                    r["heir"] = None
+                    st["legitimacy"] = clamp(st["legitimacy"] - 6, 10, 100)
+                    sim.log("politics", f"Помер правитель держави {st['uk']} ({old}). Призначено регентство для малолітнього спадкоємця.",
+                            state=sid, sev=2)
+            else:
+                new_name = f"{title} {_make_name(rng, cult)}"
+                r["name"], r["age"] = new_name, rng.randint(22, 46)
+                r["traits"] = rng.sample(LD.RANDOM_TRAIT_POOL, 2)
+                r["dynasty"] = f"Новий Дім {new_name.split()[-1]}"
+                r["heir"] = None
+                sim.add_mod("state", sid, "stab", -6, 8, "succession", kind="add")
+                st["legitimacy"] = clamp(st["legitimacy"] - 16, 10, 100)
+                sim.log("politics", f"Помер бездітний володар держави {st['uk']} ({old})! Почалася криза престолонаслідування; на трон зійшов {new_name}.",
+                        state=sid, sev=3)
 
 
 # ---------------------------------------------------------------------------

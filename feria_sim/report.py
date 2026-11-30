@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Текстові звіти та генерація нотаток Obsidian."""
+import collections
+import json
+import math
 import os
 import re
-import collections
-import math
 import tempfile
 
 from . import lore_data as LD
@@ -13,6 +14,8 @@ from . import dnd_tools as DT
 
 DEFAULT_VAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                              "DnD1", "D&D1", "Симуляція")
+DEFAULT_FOUNDRY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                   "DnD1", "D&D1", "Foundry_Imports")
 
 # Обмеження для Journal-імпорту: звіт не має читати нескінченний файл.
 MAX_JOURNAL_LINES = 50_000
@@ -322,6 +325,24 @@ def write_dashboard(sim, vault, hdr, used=None):
     return 1
 
 
+def _extract_gm_notes(path):
+    """Зберігає ручний розділ '## Нотатки Майстра' між повторними генераціями нотатки."""
+    if not os.path.isfile(path):
+        return ""
+    try:
+        txt = open(path, encoding="utf-8").read()
+    except (OSError, UnicodeError):
+        return ""
+    m = re.search(r'(?m)^## Нотатки Майстра\s*\n(.*)', txt, re.DOTALL)
+    if not m:
+        return ""
+    body = m.group(1)
+    nxt = re.search(r'(?m)^##\s+', body)
+    if nxt:
+        body = body[:nxt.start()]
+    return body.strip()
+
+
 def write_states(sim, vault, hdr, used=None):
     n = 0
     states_dir = os.path.join(vault, "Держави")
@@ -330,16 +351,24 @@ def write_states(sim, vault, hdr, used=None):
         if not burgs_list:
             continue
         fname = file_name(st.get("uk"))
+        target_path = os.path.join(states_dir, fname)
+        old_gm_notes = _extract_gm_notes(target_path)
         s = state_summary(sim, sid)
         r = st.get("ruler") or {}
-        fm = (f"---\ntags: [симуляція, авто, держава]\nоновлено: {yaml_scalar(E.date_str(sim.w))}\n"
+        fm = (f"---\ntags: [симуляція, авто, держава]\nstate_id: {int(sid)}\n"
+              f"назва_укр: {yaml_scalar(st.get('uk'))}\n"
+              f"оновлено: {yaml_scalar(E.date_str(sim.w))}\n"
               f"континент: {yaml_scalar(st.get('continent'))}\n"
+              f"правитель: {yaml_scalar(r.get('name', '—'))}\n"
+              f"династія: {yaml_scalar(r.get('dynasty', ''))}\n"
+              f"валюта: {yaml_scalar(st.get('coins'))}\n"
+              f"устрій: {yaml_scalar(st.get('gov_text'))}\n"
               f"населення: {int(_num(s['pop']))}\nввп_міс: {_num(s['gdp']):.1f}\nказна: {_num(s['treasury']):.1f}\n"
               f"стабільність: {_num(s['stab']):.1f}\nсила_армії: {_num(s['power']):.1f}\n"
               f"війни: {len(PO.in_war(sim, sid))}\n---\n")
         uk = md_escape(st.get("uk", "—"))
         lore = md_escape(st.get("lore"))
-        L = [fm, "> [!warning] Файл генерується автоматично.\n", f"# {uk}\n",
+        L = [fm, "> [!warning] Файл генерується автоматично (секція «Нотатки Майстра» нижче зберігається).\n", f"# {uk}\n",
              f"*{md_escape(st.get('full_name'))}* · {md_escape(st.get('continent'))} · [[Світ]]\n",
              lore + "\n" if lore else ""]
         traits = ", ".join(md_escape((LD.RULER_TRAITS.get(t) or {}).get("label", t))
@@ -419,6 +448,7 @@ def write_states(sim, vault, hdr, used=None):
               (sid in (r.get("states") or []) or r.get("state") == sid)][-12:][::-1]
         L.append("\n## Хроніка\n" + "\n".join(
             f"- *{month_name(r.get('m'))} {md_escape(r.get('y'))}* — {md_escape(r.get('text'))}" for r in ev))
+        L.append("\n## Нотатки Майстра\n" + (old_gm_notes + "\n" if old_gm_notes else ""))
         _w(os.path.join(states_dir, fname), "\n".join(L) + "\n", vault=vault, used=used)
         n += 1
 
@@ -773,3 +803,276 @@ def write_session_prep(sim, vault, hdr, used=None):
 
     _w(os.path.join(vault, "Наступна сесія.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
+
+
+# ---------------------------------------------------------------------------
+# Двостороння синхронізація Obsidian → overrides.json та стан світу
+# ---------------------------------------------------------------------------
+def _parse_frontmatter(text):
+    m = re.match(r'^---\s*\n(.*?)\n---\s*\n', text, re.DOTALL)
+    if not m:
+        return {}
+    meta = {}
+    for line in m.group(1).splitlines():
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        k = k.strip()
+        v = v.strip()
+        if len(v) >= 2 and v[0] == '"' and v[-1] == '"':
+            v = v[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+            for ch in ("|", "[", "]", "<", ">", "`", "*", "_"):
+                v = v.replace("\\" + ch, ch)
+        meta[k] = v
+    return meta
+
+
+def sync_from_obsidian(sim, vault=None, overrides_path=None):
+    """Імпортує ручні правки з `Держави/*.md` у `sim.states` та `overrides.json`."""
+    if not vault:
+        if sim.w.get("meta", {}).get("is_feria", True):
+            vault = DEFAULT_VAULT
+        else:
+            vault = os.path.join(DEFAULT_VAULT, safe(sim.w.get("meta", {}).get("world_name", "Світ")))
+    states_dir = os.path.join(vault, "Держави")
+    if not os.path.isdir(states_dir):
+        return dict(ok=True, updated_states=[], count=0, vault=vault)
+
+    if overrides_path is None:
+        overrides_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "overrides.json")
+
+    ov = {}
+    if os.path.isfile(overrides_path):
+        try:
+            with open(overrides_path, encoding="utf-8") as f:
+                ov = json.load(f)
+        except (OSError, ValueError, TypeError):
+            ov = {}
+    if not isinstance(ov, dict):
+        ov = {}
+    world_name = sim.w.get("meta", {}).get("world_name", "Feria")
+    is_feria = bool(sim.w.get("meta", {}).get("is_feria", True))
+    worlds = ov.setdefault("worlds", {})
+    w_bucket = worlds.setdefault(world_name, {})
+    ov_states = w_bucket.setdefault("states", {})
+    if is_feria and "states" not in ov:
+        ov["states"] = ov_states
+
+    by_uk = {str(st.get("uk", "")).strip().lower(): sid for sid, st in sim.states.items()}
+    updated = []
+
+    for fn in sorted(os.listdir(states_dir)):
+        if not fn.lower().endswith(".md"):
+            continue
+        fpath = os.path.join(states_dir, fn)
+        if not _within(vault, fpath):
+            continue
+        try:
+            txt = open(fpath, encoding="utf-8").read()
+        except (OSError, UnicodeError):
+            continue
+        fm = _parse_frontmatter(txt)
+        sid = None
+        if fm.get("state_id"):
+            try:
+                cand = int(fm["state_id"])
+                if cand in sim.states:
+                    sid = cand
+            except (TypeError, ValueError):
+                pass
+        if sid is None:
+            stem = os.path.splitext(fn)[0].strip().lower()
+            sid = by_uk.get(stem)
+        if sid is None or sid not in sim.states:
+            continue
+
+        st = sim.states[sid]
+        changes = {}
+        new_uk = fm.get("назва_укр", "").strip()
+        if not new_uk:
+            hm = re.search(r'(?m)^#\s+(.+)$', txt)
+            if hm:
+                new_uk = hm.group(1).strip()
+        if new_uk and new_uk != "—" and new_uk != st.get("uk"):
+            st["uk"] = new_uk
+            changes["uk"] = new_uk
+
+        new_ruler = fm.get("правитель", "").strip()
+        if new_ruler and new_ruler != "—" and new_ruler != (st.get("ruler") or {}).get("name"):
+            st.setdefault("ruler", {})["name"] = new_ruler
+            changes["ruler"] = new_ruler
+
+        new_coins = fm.get("валюта", "").strip()
+        if new_coins and new_coins != "—" and new_coins != st.get("coins"):
+            st["coins"] = new_coins
+            changes["coins"] = new_coins
+
+        new_gov = fm.get("устрій", "").strip()
+        if new_gov and new_gov != "—" and new_gov != st.get("gov_text"):
+            st["gov_text"] = new_gov
+            changes["gov"] = new_gov
+
+        notes = _extract_gm_notes(fpath)
+        if notes and notes != (st.get("lore") or "").strip():
+            st["lore"] = notes
+            changes["lore"] = notes
+
+        if changes:
+            rec = ov_states.setdefault(str(sid), {})
+            if isinstance(rec, dict):
+                rec.update(changes)
+            updated.append(dict(id=sid, uk=st["uk"], fields=sorted(changes)))
+
+    if updated:
+        os.makedirs(os.path.dirname(os.path.abspath(overrides_path)) or ".", exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".ov-", suffix=".json", dir=os.path.dirname(os.path.abspath(overrides_path)) or ".")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(ov, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, overrides_path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        sim.log("gm", f"Імпортовано правки з Obsidian ({len(updated)} держав → overrides.json).", sev=2)
+
+    return dict(ok=True, updated_states=updated, count=len(updated), vault=vault, overrides_path=overrides_path)
+
+
+# ---------------------------------------------------------------------------
+# Експорт готових JSON-пакетів для Foundry VTT (D&D 5e / Item Piles)
+# ---------------------------------------------------------------------------
+def _write_json_atomic(path, obj):
+    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".fvtt-", suffix=".json", dir=os.path.dirname(os.path.abspath(path)) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def export_foundry_vtt(sim, out_dir=None, burg_id=None):
+    """Генерує JSON-пакети акторів NPC, крамниць Item Piles та журналів для Foundry VTT."""
+    target_dir = os.path.abspath(out_dir or DEFAULT_FOUNDRY_DIR)
+
+    # 1) Актори NPC (створені ГМ + намісники провідних провінцій)
+    actors = []
+    for n in (sim.w.get("npcs") or ()):
+        if not isinstance(n, dict):
+            continue
+        actors.append(dict(
+            name=n.get("name", "NPC"),
+            type="npc",
+            system=dict(
+                details=dict(
+                    type=dict(value="humanoid"),
+                    biography=dict(value=f"<p><b>Роль:</b> {n.get('role','')}</p>"
+                                       f"<p><b>Фракція:</b> {n.get('faction','')}</p>"
+                                       f"<p><b>Локація:</b> {n.get('location','')}</p>"
+                                       f"<p><b>Риси:</b> {', '.join(n.get('traits', []))}</p>"
+                                       f"<p><b>Привід:</b> {n.get('hook','')}</p>"),
+                ),
+            ),
+            flags={"feria-sim": dict(source="npc_generator", role=n.get("role"))},
+        ))
+    for pid, pr in list(sim.provinces.items())[:40]:
+        gov = pr.get("governor") or {}
+        if not gov.get("name"):
+            continue
+        actors.append(dict(
+            name=gov["name"],
+            type="npc",
+            system=dict(
+                details=dict(
+                    type=dict(value="humanoid"),
+                    biography=dict(value=f"<p>Намісник провінції <b>{pr.get('uk')}</b> ({sim.sname(pr.get('state'))}).</p>"
+                                       f"<p>Лояльність короні: {gov.get('loyalty', 70):.0f}%</p>"
+                                       f"<p>Герб: {pr.get('blazon', '')}</p>"),
+                ),
+            ),
+            flags={"feria-sim": dict(source="governor", province_id=pid, state_id=pr.get("state"))},
+        ))
+
+    # 2) Крамниці (Item Piles / торгові таблиці міст)
+    city_ids = []
+    if burg_id is not None:
+        try:
+            bid_i = int(burg_id)
+            if bid_i in sim.burgs:
+                city_ids.append(bid_i)
+        except (TypeError, ValueError):
+            pass
+    for b in sorted(sim.burgs.values(), key=lambda x: (-int(bool(x.get("capital"))), -_num(x.get("pop")))):
+        if len(city_ids) >= 12:
+            break
+        if b["id"] not in city_ids:
+            city_ids.append(b["id"])
+    shops = []
+    for cid in city_ids:
+        rt = DT.city_retail_prices(sim, cid)
+        fv_items = []
+        for it in rt["items"]:
+            gp = round(it["mm"] / 10000.0, 2)
+            fv_items.append(dict(
+                name=it["name"],
+                type="loot" if it["cat"] == "Чорний ринок" else "equipment",
+                system=dict(
+                    quantity=it["available"],
+                    price=dict(value=gp, denomination="gp"),
+                    description=dict(value=f"Категорія: {it['cat']} | Статус: {it['status']} ({it['pct']}% бази)"),
+                ),
+                flags={"feria-sim": dict(id=it["id"], coins=it["coins"], mm=it["mm"], status=it["status"])},
+            ))
+        shops.append(dict(
+            burg_id=cid,
+            name=f"Крамниця: {rt['burg_uk']}",
+            state_uk=rt["state_uk"],
+            coins_name=rt["coins_name"],
+            modifiers=rt["modifiers"],
+            items=fv_items,
+        ))
+
+    # 3) Журнали світу (Держави, Війни, Пакти, Партія)
+    journals = []
+    pacts_lines = []
+    for p in sim.w.get("pacts") or ():
+        if isinstance(p, dict):
+            pacts_lines.append(f"<li><b>{p.get('kind')}</b>: {sim.sname(p.get('a'))} ↔ {sim.sname(p.get('b'))}</li>")
+    journals.append(dict(
+        name=f"Ферія — Огляд світу ({E.date_str(sim.w)})",
+        pages=[dict(
+            name="Зведення та дипломатія",
+            type="text",
+            text=dict(format=1, content=f"<pre>{status_text(sim)}</pre><h3>Дипломатичні пакти</h3><ul>{''.join(pacts_lines) or '<li>Немає</li>'}</ul>"),
+        )],
+    ))
+    for sid, st in sorted(sim.states.items(), key=lambda kv: -_num(kv[1].get("gdp")))[:20]:
+        journals.append(dict(
+            name=st["uk"],
+            pages=[dict(
+                name="Паспорт держави",
+                type="text",
+                text=dict(format=1, content=f"<pre>{state_text(sim, sid)}</pre>"),
+            )],
+        ))
+
+    files = [
+        os.path.join(target_dir, "actors_npcs.json"),
+        os.path.join(target_dir, "shops_markets.json"),
+        os.path.join(target_dir, "journals_world.json"),
+    ]
+    _write_json_atomic(files[0], actors)
+    _write_json_atomic(files[1], shops)
+    _write_json_atomic(files[2], journals)
+
+    return dict(
+        ok=True,
+        out_dir=target_dir,
+        files=files,
+        counts=dict(actors=len(actors), shops=len(shops), journals=len(journals)),
+        actors=actors,
+        shops=shops,
+        journals=journals,
+    )

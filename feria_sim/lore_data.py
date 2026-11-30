@@ -793,6 +793,75 @@ EVENT_CHOICES = {
         dict(id="conscript", label="Залучити вчених на службу",
              effects={"prod_all": 1.04, "legitimacy": 1.5, "trade": 0.98}),
     ],
+    "noble_conspiracy": [
+        dict(id="concede_tax", label="Поступитися фракції (знизити податки на 15%)",
+             effects={"state": {"tax_mult": -0.15, "stability": 6.0, "legitimacy": -6.0}}),
+        dict(id="crush_revolt", label="Придушити змовників силою",
+             effects={"state": {"treasury": -45.0, "stability": -4.0, "legitimacy": 4.0}}),
+    ],
+    "faction_ultimatum": [
+        dict(id="concede_tax", label="Поступитися фракції (знизити податки)",
+             effects={"state": {"tax_mult": -0.15, "stability": 5.0, "legitimacy": -8.0}}),
+        dict(id="bribe_leaders", label="Відкупитися від ватажків із казни",
+             effects={"state": {"treasury": -80.0, "stability": 3.0}}),
+        dict(id="crush_revolt", label="Відкинути ультиматум і придушити силою",
+             effects={"state": {"stability": -5.0, "legitimacy": 4.0}, "mod": {"key": "prod_all", "val": 0.88, "months": 4}}),
+    ],
+}
+
+# ----------------------------------------------------------------------------
+# Модульні міські споруди (Етап 1)
+# ----------------------------------------------------------------------------
+BUILDINGS_CATALOG = {
+    "granary": dict(
+        id="granary",
+        name="Зерносховище",
+        cost=280.0,
+        port_only=False,
+        desc="+15% збереження продовольства та -35% смертності від голоду.",
+    ),
+    "shipyard": dict(
+        id="shipyard",
+        name="Портова верф",
+        cost=420.0,
+        port_only=True,
+        desc="Лише для портів: +25% випуску морських товарів і +18% морської торгівлі.",
+    ),
+    "manufactory": dict(
+        id="manufactory",
+        name="Гільдійна мануфактура",
+        cost=460.0,
+        port_only=False,
+        desc="+22% потужності ремісничих цехів у місті.",
+    ),
+    "mage_tower": dict(
+        id="mage_tower",
+        name="Магічна башта / Академія",
+        cost=550.0,
+        port_only=False,
+        desc="+0.0025/міс до технологій держави, +20% книг/паперу, -15% цін магічних послуг.",
+    ),
+    "hospital": dict(
+        id="hospital",
+        name="Шпиталь / Храм милосердя",
+        cost=320.0,
+        port_only=False,
+        desc="-35% смертності від епідемій і +0.8 до стабільності держави.",
+    ),
+    "citadel_fort": dict(
+        id="citadel_fort",
+        name="Цитадель і бастіони",
+        cost=500.0,
+        port_only=False,
+        desc="+45% оборони провінції під час облоги, активує фортифікацію міста.",
+    ),
+    "black_market": dict(
+        id="black_market",
+        name="Чорний ринок",
+        cost=240.0,
+        port_only=False,
+        desc="-12% збору податку з продажу, +35% контрабанди при ембарго, рідкісні лоти в D&D-крамниці.",
+    ),
 }
 
 # ----------------------------------------------------------------------------
