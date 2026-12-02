@@ -10,7 +10,13 @@ venv/
 save/
 *.tmp
 
-# Тести / IDE
+# Тести / IDE / ОС / секрети
 .pytest_cache/
+.ruff_cache/
 .vscode/
 .idea/
+.env
+*.key
+*.pem
+.DS_Store
+Thumbs.db
