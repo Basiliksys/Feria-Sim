@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="README.md">🇬🇧 English</a> · <a href="README.uk.md">🇺🇦 Українська</a></strong>
+  <strong><a href="https://basiliksys.github.io/Feria-Sim/">Live Interactive Showcase</a> · <a href="README.md">🇬🇧 English</a> · <a href="README.uk.md">🇺🇦 Українська</a></strong>
 </p>
 
 <p align="center">

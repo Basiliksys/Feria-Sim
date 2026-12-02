@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Feria-Sim — Живий світ для D&amp;D 5e</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --abyss: #0c1724;
+    --chart: #132336;
+    --chart-line: rgba(236, 229, 213, 0.14);
+    --vellum: #ece5d5;
+    --vellum-soft: #e2d9c5;
+    --ink: #1b2838;
+    --ink-muted: #4a5968;
+    --ink-rule: rgba(27, 40, 56, 0.18);
+    --verdigris: #2a8c82;
+    --verdigris-bright: #49b3a7;
+    --ochre: #c8963e;
+    --ochre-bright: #e0af5a;
+    --crimson: #b84b4b;
+    --text-light: #ece5d5;
+    --text-light-muted: #a6b4c4;
+    --font-display: 'Cormorant Garamond', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', Consolas, monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--abyss);
+    color: var(--text-light);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: inherit; }
+  :focus-visible {
+    outline: 2px solid var(--ochre-bright);
+    outline-offset: 3px;
+  }
+
+  .container {
+    width: min(1160px, calc(100vw - 48px));
+    margin: 0 auto;
+  }
+
+  /* Header */
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(12, 23, 36, 0.92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--chart-line);
+  }
+  .nav-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 14px 0;
+  }
+  .brand {
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+    color: var(--vellum);
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  .nav-links a {
+    text-decoration: none;
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--text-light-muted);
+    transition: color 0.15s ease;
+  }
+  .nav-links a:hover { color: var(--vellum); }
+  .lang-switch {
+    display: inline-flex;
+    border: 1px solid var(--chart-line);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .lang-switch button {
+    background: transparent;
+    border: 0;
+    color: var(--text-light-muted);
+    padding: 5px 10px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .lang-switch button.active {
+    background: var(--chart);
+    color: var(--ochre-bright);
+  }
+
+  /* Hero */
+  .hero {
+    padding: 56px 0 72px;
+    border-bottom: 1px solid var(--chart-line);
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr);
+    gap: 44px;
+    align-items: center;
+  }
+  .hero-copy h1 {
+    font-family: var(--font-display);
+    font-size: clamp(2.4rem, 4.4vw, 3.6rem);
+    font-weight: 600;
+    line-height: 1.08;
+    margin: 0 0 20px;
+    color: var(--vellum);
+    max-width: 15ch;
+  }
+  .hero-copy p {
+    margin: 0 0 28px;
+    color: var(--text-light-muted);
+    max-width: 52ch;
+    font-size: 16.5px;
+  }
+  .hero-actions {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 11px 20px;
+    border-radius: 4px;
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .btn-primary {
+    background: var(--ochre);
+    color: var(--abyss);
+  }
+  .btn-primary:hover { background: var(--ochre-bright); }
+  .btn-secondary {
+    background: transparent;
+    color: var(--vellum);
+    border-color: var(--chart-line);
+  }
+  .btn-secondary:hover {
+    background: var(--chart);
+    border-color: var(--ochre);
+  }
+  .hero-facts {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    padding-top: 18px;
+    border-top: 1px solid var(--chart-line);
+    font-size: 13.5px;
+    color: var(--text-light-muted);
+  }
+  .hero-facts strong {
+    display: block;
+    color: var(--vellum);
+    font-weight: 600;
+    font-size: 15px;
+  }
+
+  /* Interactive Mini-Atlas */
+  .atlas-frame {
+    background: var(--chart);
+    border: 1px solid rgba(200, 150, 62, 0.35);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .atlas-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--chart-line);
+    background: rgba(12, 23, 36, 0.65);
+  }
+  .atlas-date {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ochre-bright);
+  }
+  .atlas-controls {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .atlas-btn {
+    background: transparent;
+    color: var(--text-light);
+    border: 1px solid var(--chart-line);
+    border-radius: 3px;
+    padding: 5px 10px;
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .atlas-btn:hover { border-color: var(--ochre); }
+  .atlas-btn.active {
+    background: var(--verdigris);
+    border-color: var(--verdigris);
+    color: #fff;
+  }
+  .atlas-btn.step-btn {
+    background: var(--ochre);
+    border-color: var(--ochre);
+    color: var(--abyss);
+    font-weight: 600;
+  }
+  .atlas-btn.step-btn:hover { background: var(--ochre-bright); }
+  .atlas-canvas-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    background: var(--abyss);
+  }
+  #mini-atlas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: pointer;
+  }
+  .atlas-inspector {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-top: 1px solid var(--chart-line);
+    font-size: 13.5px;
+  }
+  .atlas-city-name {
+    font-weight: 600;
+    color: var(--vellum);
+  }
+  .atlas-city-meta { color: var(--text-light-muted); }
+  .atlas-prices {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    color: var(--verdigris-bright);
+    font-weight: 500;
+  }
+
+  /* Vellum Section (World Inputs) */
+  .vellum-band {
+    background: var(--vellum);
+    color: var(--ink);
+    padding: 72px 0;
+  }
+  .section-head {
+    max-width: 64ch;
+    margin-bottom: 36px;
+  }
+  .section-head h2 {
+    font-family: var(--font-display);
+    font-size: clamp(1.9rem, 3.2vw, 2.6rem);
+    font-weight: 600;
+    line-height: 1.15;
+    margin: 0 0 12px;
+  }
+  .section-head p {
+    margin: 0;
+    font-size: 16px;
+  }
+  .vellum-band .section-head p { color: var(--ink-muted); }
+
+  .ledger-list {
+    border-top: 1px solid var(--ink-rule);
+  }
+  .ledger-row {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1.1fr) minmax(0, 1.5fr);
+    gap: 24px;
+    align-items: baseline;
+    padding: 26px 0;
+    border-bottom: 1px solid var(--ink-rule);
+  }
+  .ledger-num {
+    font-family: var(--font-display);
+    font-size: 28px;
+    font-weight: 600;
+    color: var(--verdigris);
+  }
+  .ledger-title {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.2;
+    margin: 0;
+  }
+  .ledger-desc {
+    margin: 0;
+    color: var(--ink-muted);
+    max-width: 66ch;
+  }
+
+  /* Dark Section (GM Workbench) */
+  .abyss-band {
+    background: var(--abyss);
+    color: var(--text-light);
+    padding: 72px 0;
+    border-top: 1px solid var(--chart-line);
+    border-bottom: 1px solid var(--chart-line);
+  }
+  .abyss-band .section-head p { color: var(--text-light-muted); }
+
+  .workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr);
+    gap: 32px;
+    align-items: start;
+  }
+  .wb-tabs {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--chart-line);
+  }
+  .wb-tab {
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--chart-line);
+    border-left: 3px solid transparent;
+    padding: 18px 16px;
+    color: var(--text-light-muted);
+    cursor: pointer;
+    font-family: var(--font-sans);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .wb-tab:hover { color: var(--vellum); }
+  .wb-tab.active {
+    background: var(--chart);
+    border-left-color: var(--ochre);
+    color: var(--vellum);
+  }
+  .wb-tab strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .wb-tab span {
+    font-size: 13.5px;
+    line-height: 1.45;
+    display: block;
+  }
+  .wb-panel {
+    background: var(--chart);
+    border: 1px solid var(--chart-line);
+    border-radius: 6px;
+    padding: 24px 26px;
+  }
+  .wb-panel h3 {
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 600;
+    margin: 0 0 8px;
+    color: var(--vellum);
+  }
+  .wb-panel > p {
+    margin: 0 0 18px;
+    color: var(--text-light-muted);
+    max-width: 64ch;
+  }
+  .wb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .wb-table th {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(236, 229, 213, 0.24);
+    color: var(--ochre-bright);
+    font-weight: 600;
+  }
+  .wb-table td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--chart-line);
+    color: var(--text-light);
+  }
+  .wb-table tr:last-child td { border-bottom: 0; }
+  .wb-status {
+    color: var(--verdigris-bright);
+    font-weight: 500;
+  }
+  .wb-status.warn { color: var(--ochre-bright); }
+
+  /* Setup Section */
+  .setup-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 40px;
+  }
+  .setup-col h3 {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 600;
+    margin: 0 0 10px;
+  }
+  .setup-col p {
+    margin: 0 0 14px;
+    color: var(--ink-muted);
+    max-width: 54ch;
+  }
+  .cmd-box {
+    position: relative;
+    background: var(--abyss);
+    color: var(--vellum);
+    border-radius: 5px;
+    padding: 16px 18px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.6;
+    overflow-x: auto;
+  }
+  .cmd-box pre {
+    margin: 0;
+    padding-right: 92px;
+    font-family: inherit;
+    white-space: pre;
+  }
+  .copy-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: var(--chart);
+    color: var(--vellum);
+    border: 1px solid var(--chart-line);
+    border-radius: 3px;
+    padding: 4px 10px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--ochre); }
+
+  /* Footer */
+  .site-footer {
+    background: var(--abyss);
+    border-top: 1px solid var(--chart-line);
+    padding: 28px 0;
+    font-size: 13.5px;
+    color: var(--text-light-muted);
+  }
+  .footer-inner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .footer-links {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .footer-links a {
+    text-decoration: none;
+    color: var(--text-light-muted);
+  }
+  .footer-links a:hover { color: var(--vellum); }
+
+  @media (max-width: 900px) {
+    .hero-grid, .workbench, .setup-grid { grid-template-columns: 1fr; }
+    .ledger-row { grid-template-columns: 52px 1fr; gap: 10px 18px; }
+    .ledger-desc { grid-column: 2; }
+  }
+  @media (max-width: 600px) {
+    .container { width: calc(100vw - 28px); }
+    .hero { padding: 36px 0 48px; }
+    .vellum-band, .abyss-band { padding: 48px 0; }
+    .nav-links { gap: 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="container nav-bar">
+    <a class="brand" href="#">Feria-Sim</a>
+    <nav class="nav-links" aria-label="Головна навігація">
+      <a href="#inputs" data-i18n="nav_inputs">Входи світу</a>
+      <a href="#workbench" data-i18n="nav_workbench">Стіл Майстра</a>
+      <a href="#setup" data-i18n="nav_setup">Запуск</a>
+      <a href="https://github.com/Basiliksys/Feria-Sim" target="_blank" rel="noopener">GitHub</a>
+      <span class="lang-switch" role="group" aria-label="Мова сторінки">
+        <button type="button" id="btn-lang-uk" class="active" onclick="setLang('uk')">УКР</button>
+        <button type="button" id="btn-lang-en" onclick="setLang('en')">ENG</button>
+      </span>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <h1 data-i18n="hero_title">Живий світ для вашої D&amp;D-кампанії</h1>
+        <p data-i18n="hero_body">
+          Симулятор економіки на 71 товар, дипломатії, війн та інструментів Майстра гри. Переносьте карти з Azgaar, розпізнавайте скріншоти політичних карт або підтягуйте нотатки прямо з Obsidian.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#setup" data-i18n="hero_cta_start">Почати роботу</a>
+          <a class="btn btn-secondary" href="https://github.com/Basiliksys/Feria-Sim" target="_blank" rel="noopener" data-i18n="hero_cta_repo">Відкрити репозиторій</a>
+        </div>
+        <div class="hero-facts">
+          <div><strong data-i18n="fact_goods_v">71 товар</strong><span data-i18n="fact_goods_l">плюс 12 спецресурсів</span></div>
+          <div><strong data-i18n="fact_stack_v">Python 3.12</strong><span data-i18n="fact_stack_l">ядро на стандартній бібліотеці</span></div>
+          <div><strong data-i18n="fact_tests_v">44 автотести</strong><span data-i18n="fact_tests_l">перевірені інваріанти</span></div>
+        </div>
+      </div>
+
+      <div class="atlas-frame">
+        <div class="atlas-toolbar">
+          <span class="atlas-date" id="atlas-date">Весна, 1250 Н.Е.</span>
+          <div class="atlas-controls">
+            <button type="button" class="atlas-btn active" id="mode-trade" onclick="setAtlasMode('trade')" data-i18n="atlas_trade">Режим торгівлі</button>
+            <button type="button" class="atlas-btn" id="mode-war" onclick="setAtlasMode('war')" data-i18n="atlas_war">Режим війни</button>
+            <button type="button" class="atlas-btn step-btn" onclick="stepMiniAtlas()" data-i18n="atlas_step">Прокрутити місяць</button>
+          </div>
+        </div>
+        <div class="atlas-canvas-wrap">
+          <canvas id="mini-atlas" aria-label="Інтерактивна демонстраційна карта світу"></canvas>
+        </div>
+        <div class="atlas-inspector" id="atlas-inspector">
+          <div>
+            <span class="atlas-city-name" id="insp-name">Буранвіль</span>
+            <span class="atlas-city-meta" id="insp-meta"> — Столиця Ондії</span>
+          </div>
+          <div class="atlas-prices" id="insp-prices"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="inputs" class="vellum-band">
+    <div class="container">
+      <div class="section-head">
+        <h2 data-i18n="inputs_title">Три способи зібрати карту та лор</h2>
+        <p data-i18n="inputs_sub">Починайте з готового файлу Azgaar, звичайного скріншота або власних нотаток у сховищі Markdown.</p>
+      </div>
+      <div class="ledger-list">
+        <div class="ledger-row">
+          <div class="ledger-num">01</div>
+          <h3 class="ledger-title" data-i18n="in1_title">Файли Azgaar Fantasy Map Generator</h3>
+          <p class="ledger-desc" data-i18n="in1_desc">Імпортуйте .map, .map.gz або .json напряму. Feria-Sim екстрагує векторні кордони держав і провінцій, розрахує широтні біоми й відкалібрує торгівлю без втрати вашої географії.</p>
+        </div>
+        <div class="ledger-row">
+          <div class="ledger-num">02</div>
+          <h3 class="ledger-title" data-i18n="in2_title">Скріншот політичної карти</h3>
+          <p class="ledger-desc" data-i18n="in2_desc">Вставте зображення через Ctrl+V. Локальний OpenCV відокремить океан, суходіл, озера й території країн, а Tesseract OCR (ukr+eng) підтягне назви у таблицю перевірки та збереже скрін як прозору підложку.</p>
+        </div>
+        <div class="ledger-row">
+          <div class="ledger-num">03</div>
+          <h3 class="ledger-title" data-i18n="in3_title">Текст та сховище Obsidian</h3>
+          <p class="ledger-desc" data-i18n="in3_desc">Локальний NLP-парсер розбирає як структуровані паспорти, так і чорнові нотатки з дефісами, таблицями аристократів і папками країн. Ви самі перевіряєте знайдених NPC, міста й зачіпки перед додаванням у світ.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="workbench" class="abyss-band">
+    <div class="container">
+      <div class="section-head">
+        <h2 data-i18n="wb_title">Стіл Майстра гри під час сесії</h2>
+        <p data-i18n="wb_sub">Усе, що потрібно за ігровим столом: живі ціни крамниць, небезпека маршрутів, квести з нотаток і зворотні правки ГМ.</p>
+      </div>
+      <div class="workbench">
+        <div class="wb-tabs" role="tablist">
+          <button type="button" class="wb-tab active" role="tab" aria-selected="true" onclick="selectWorkbench(0)">
+            <strong data-i18n="wb_t0_h">Крамниця і маршрути</strong>
+            <span data-i18n="wb_t0_s">Роздрібні ціни в монетах та оцінка шляху між містами</span>
+          </button>
+          <button type="button" class="wb-tab" role="tab" aria-selected="false" onclick="selectWorkbench(1)">
+            <strong data-i18n="wb_t1_h">Імпорт з Obsidian</strong>
+            <span data-i18n="wb_t1_s">Вибіркове перенесення держав, NPC і зачіпок у симуляцію</span>
+          </button>
+          <button type="button" class="wb-tab" role="tab" aria-selected="false" onclick="selectWorkbench(2)">
+            <strong data-i18n="wb_t2_h">Живі правки ГМ</strong>
+            <span data-i18n="wb_t2_s">Неруйнівний шар подій, блокад і модифікаторів попиту</span>
+          </button>
+        </div>
+        <div class="wb-panel" id="wb-panel" role="tabpanel"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="setup" class="vellum-band">
+    <div class="container">
+      <div class="section-head">
+        <h2 data-i18n="setup_title">Встановлення та запуск</h2>
+        <p data-i18n="setup_sub">Ядро працює без сторонніх пакетів. Повний набір додає прискорювачі, розпізнавання скрінів і геометрію.</p>
+      </div>
+      <div class="setup-grid">
+        <div class="setup-col">
+          <h3 data-i18n="setup_win_h">Windows в один клік</h3>
+          <p data-i18n="setup_win_p">Завантажте репозиторій і запустіть скрипт підготовки. Він встановить залежності, підтягне ukr.traineddata без прав адміністратора та відкриє веб-атлас.</p>
+          <div class="cmd-box">
+            <button type="button" class="copy-btn" onclick="copyCmd(this, 'cmd-win')" data-i18n="copy_btn">Копіювати</button>
+            <pre id="cmd-win">setup_feria.bat
+start_feria.bat</pre>
+          </div>
+        </div>
+        <div class="setup-col">
+          <h3 data-i18n="setup_cli_h">Через командний рядок</h3>
+          <p data-i18n="setup_cli_p">Підходить для Windows, Linux і macOS. Перший запуск автоматично створить стартовий світ, якщо карта ще не обрана.</p>
+          <div class="cmd-box">
+            <button type="button" class="copy-btn" onclick="copyCmd(this, 'cmd-cli')" data-i18n="copy_btn">Копіювати</button>
+            <pre id="cmd-cli">git clone https://github.com/Basiliksys/Feria-Sim.git
+cd Feria-Sim
+pip install -e ".[all]"
+python -m feria_sim setup --serve</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <span data-i18n="footer_copy">Feria-Sim · Python 3.12+ · Ліцензія GPL-3.0</span>
+    <div class="footer-links">
+      <a href="https://github.com/Basiliksys/Feria-Sim" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/Basiliksys/Feria-Sim/blob/main/README.uk.md" target="_blank" rel="noopener">README (УКР)</a>
+      <a href="https://github.com/Basiliksys/Feria-Sim/blob/main/README.md" target="_blank" rel="noopener">README (EN)</a>
+      <a href="https://github.com/Basiliksys/Feria-Sim/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+const I18N = {
+  uk: {
+    nav_inputs: 'Входи світу',
+    nav_workbench: 'Стіл Майстра',
+    nav_setup: 'Запуск',
+    hero_title: 'Живий світ для вашої D&D-кампанії',
+    hero_body: 'Симулятор економіки на 71 товар, дипломатії, війн та інструментів Майстра гри. Переносьте карти з Azgaar, розпізнавайте скріншоти політичних карт або підтягуйте нотатки прямо з Obsidian.',
+    hero_cta_start: 'Почати роботу',
+    hero_cta_repo: 'Відкрити репозиторій',
+    fact_goods_v: '71 товар',
+    fact_goods_l: 'плюс 12 спецресурсів',
+    fact_stack_v: 'Python 3.12',
+    fact_stack_l: 'ядро на стандартній бібліотеці',
+    fact_tests_v: '44 автотести',
+    fact_tests_l: 'перевірені інваріанти',
+    atlas_trade: 'Режим торгівлі',
+    atlas_war: 'Режим війни',
+    atlas_step: 'Прокрутити місяць',
+    inputs_title: 'Три способи зібрати карту та лор',
+    inputs_sub: 'Починайте з готового файлу Azgaar, звичайного скріншота або власних нотаток у сховищі Markdown.',
+    in1_title: 'Файли Azgaar Fantasy Map Generator',
+    in1_desc: 'Імпортуйте .map, .map.gz або .json напряму. Feria-Sim екстрагує векторні кордони держав і провінцій, розрахує широтні біоми й відкалібрує торгівлю без втрати вашої географії.',
+    in2_title: 'Скріншот політичної карти',
+    in2_desc: 'Вставте зображення через Ctrl+V. Локальний OpenCV відокремить океан, суходіл, озера й території країн, а Tesseract OCR (ukr+eng) підтягне назви у таблицю перевірки та збереже скрін як прозору підложку.',
+    in3_title: 'Текст та сховище Obsidian',
+    in3_desc: 'Локальний NLP-парсер розбирає як структуровані паспорти, так і чорнові нотатки з дефісами, таблицями аристократів і папками країн. Ви самі перевіряєте знайдених NPC, міста й зачіпки перед додаванням у світ.',
+    wb_title: 'Стіл Майстра гри під час сесії',
+    wb_sub: 'Усе, що потрібно за ігровим столом: живі ціни крамниць, небезпека маршрутів, квести з нотаток і зворотні правки ГМ.',
+    wb_t0_h: 'Крамниця і маршрути',
+    wb_t0_s: 'Роздрібні ціни в монетах та оцінка шляху між містами',
+    wb_t1_h: 'Імпорт з Obsidian',
+    wb_t1_s: 'Вибіркове перенесення держав, NPC і зачіпок у симуляцію',
+    wb_t2_h: 'Живі правки ГМ',
+    wb_t2_s: 'Неруйнівний шар подій, блокад і модифікаторів попиту',
+    setup_title: 'Встановлення та запуск',
+    setup_sub: 'Ядро працює без сторонніх пакетів. Повний набір додає прискорювачі, розпізнавання скрінів і геометрію.',
+    setup_win_h: 'Windows в один клік',
+    setup_win_p: 'Завантажте репозиторій і запустіть скрипт підготовки. Він встановить залежності, підтягне ukr.traineddata без прав адміністратора та відкриє веб-атлас.',
+    setup_cli_h: 'Через командний рядок',
+    setup_cli_p: 'Підходить для Windows, Linux і macOS. Перший запуск автоматично створить стартовий світ, якщо карта ще не обрана.',
+    copy_btn: 'Копіювати',
+    copied_btn: 'Скопійовано',
+    footer_copy: 'Feria-Sim · Python 3.12+ · Ліцензія GPL-3.0',
+    months: ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'],
+  },
+  en: {
+    nav_inputs: 'World Inputs',
+    nav_workbench: 'GM Table',
+    nav_setup: 'Quick Start',
+    hero_title: 'A living world for your D&D campaign',
+    hero_body: 'A 71-good economic, geopolitical, and Game Master simulator. Import maps from Azgaar, convert political map screenshots with local OCR, or pull lore straight from your Obsidian vault.',
+    hero_cta_start: 'Get started',
+    hero_cta_repo: 'View repository',
+    fact_goods_v: '71 goods',
+    fact_goods_l: 'plus 12 regional specialties',
+    fact_stack_v: 'Python 3.12',
+    fact_stack_l: 'stdlib-first simulation core',
+    fact_tests_v: '44 tests',
+    fact_tests_l: 'verified market invariants',
+    atlas_trade: 'Trade flows',
+    atlas_war: 'War & threat',
+    atlas_step: 'Advance 1 month',
+    inputs_title: 'Three ways to bring your world in',
+    inputs_sub: 'Start from an Azgaar file, a single screenshot, or unstructured Markdown notes.',
+    in1_title: 'Azgaar Fantasy Map Generator',
+    in1_desc: 'Import .map, .map.gz, or .json directly. Feria-Sim extracts vector state and province borders, derives climate bands and biomes, and calibrates inter-market trade.',
+    in2_title: 'Political map screenshot',
+    in2_desc: 'Paste an image with Ctrl+V. Local OpenCV segments ocean, land, lakes, and colored states while Tesseract OCR (ukr+eng) extracts labels into a reviewable draft with the screenshot preserved as an underlay.',
+    in3_title: 'Obsidian notes and vault',
+    in3_desc: 'A local NLP parser handles both structured sheets and scratchpad notes with dash keys, aristocrat tables, and folder context. Review every extracted state, NPC, and quest hook before applying.',
+    wb_title: 'Built for live tabletop sessions',
+    wb_sub: 'Everything you need at the table: live shop prices, travel hazards, quest hooks from notes, and reversible GM edits.',
+    wb_t0_h: 'Shop & travel routes',
+    wb_t0_s: 'Coin-denominated retail prices and route hazard estimates',
+    wb_t1_h: 'Obsidian NLP import',
+    wb_t1_s: 'Selective import of states, NPCs, and adventure hooks',
+    wb_t2_h: 'Non-destructive GM edits',
+    wb_t2_s: 'Reversible pins, embargoes, and demand multipliers',
+    setup_title: 'Install and launch',
+    setup_sub: 'Core simulation runs on standard Python. The full extra installs accelerators, vision, and geometry tools.',
+    setup_win_h: 'Windows one-click',
+    setup_win_p: 'Run the setup script once to install packages, download ukr.traineddata into save/tessdata without admin rights, and launch the Web Atlas.',
+    setup_cli_h: 'Command line',
+    setup_cli_p: 'Works on Windows, Linux, and macOS. First launch automatically initializes a starter procedural world if none exists.',
+    copy_btn: 'Copy',
+    copied_btn: 'Copied',
+    footer_copy: 'Feria-Sim · Python 3.12+ · GPL-3.0 License',
+    months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  }
+};
+
+const WB_DATA = {
+  uk: [
+    {
+      title: 'Роздрібна крамниця — Ескрін',
+      desc: 'Ціни автоматично реагують на локальний дефіцит, податки та статус порту або облоги.',
+      cols: ['Позиція', 'Роздрібна ціна', 'Від бази', 'Стан ринку'],
+      rows: [
+        ['Дорожній пайок (1 день)', '15 см', '100%', ['Достатньо', '']],
+        ['Довгий меч / сокира', '14 зм 20 см', '118%', ['Високий попит', 'warn']],
+        ['Зілля лікування (мале)', '41 зм 50 см', '119%', ['Обмежено', 'warn']],
+        ['Квиток на корабель (100 км)', '85 см', '85%', ['Портовий надлишок', '']],
+      ]
+    },
+    {
+      title: 'Підтягування з Obsidian — DnD1 Vault',
+      desc: 'Парсер читає папки країн, таблиці родів та зачіпки без спеціального шаблону, показуючи джерело кожного запису.',
+      cols: ['Сутність', 'Витягнуто з нотатки', 'Джерело', 'Призначення'],
+      rows: [
+        ['Держава', 'Талфальд (Абсолютна Монархія)', 'Талфальд/Основна інформація.md', ['Карта й бюджет', '']],
+        ['Місто', 'Булуінемар (x: 1760, y: 343)', 'Імперія Ондія/Булуінемар.md', ['Координати й лор', '']],
+        ['NPC', 'Сер Годфрі де Сейнін (Паладин)', 'NPC/Лицарі.md', ['Генератор NPC', '']],
+        ['Квест', 'Таємниця викраденого фоліанта (250 зм)', 'Зачіпки для Гравців', ['Дошка квестів', '']],
+      ]
+    },
+    {
+      title: 'Живі правки ГМ — Активний шар',
+      desc: 'Тимчасові зміни світу для сюжету, які можна увімкнути або зняти без перегенерації економіки.',
+      cols: ['Об’єкт', 'Модифікатор', 'Ефект на симуляцію', 'Статус'],
+      rows: [
+        ['Тракт Буранвіль — Сейнін', 'Стан дороги: 35%', 'Швидкість обозів -40%, ризик засідки', ['Активна', 'warn']],
+        ['Ринок Ескрін', 'Попит на залізо +35%', 'Підвищення оптових і роздрібних цін', ['Активна', 'warn']],
+        ['Булавка на карті', 'Блокада Залізного Сенату', 'Експортується у GM-нотатки.md', ['Збережено', '']],
+      ]
+    }
+  ],
+  en: [
+    {
+      title: 'Retail Shop — Escren',
+      desc: 'Prices dynamically respond to local scarcity, taxes, port access, and active wars.',
+      cols: ['Item', 'Retail Price', 'Vs Base', 'Market Stock'],
+      rows: [
+        ['Travel rations (1 day)', '15 sp', '100%', ['In stock', '']],
+        ['Longsword / battleaxe', '14 gp 20 sp', '118%', ['High demand', 'warn']],
+        ['Potion of healing', '41 gp 50 sp', '119%', ['Scarce', 'warn']],
+        ['Ship passage (100 km)', '85 sp', '85%', ['Port surplus', '']],
+      ]
+    },
+    {
+      title: 'Obsidian NLP Import — DnD1 Vault',
+      desc: 'Extracts states, coordinates, aristocrat tables, NPCs, and quest hooks from freeform Markdown with source provenance.',
+      cols: ['Entity', 'Extracted Value', 'Source Note', 'Target'],
+      rows: [
+        ['State', 'Talfald (Absolute Monarchy)', 'Talfald/Main Info.md', ['Map & treasury', '']],
+        ['City', 'Buluinemar (x: 1760, y: 343)', 'Ondia/Buluinemar.md', ['Coords & lore', '']],
+        ['NPC', 'Sir Godfrey de Seynin (Paladin)', 'NPC/Knights.md', ['NPC generator', '']],
+        ['Quest', 'The Stolen Grimoire (250 gp)', 'Adventure Hooks', ['Quest board', '']],
+      ]
+    },
+    {
+      title: 'Non-Destructive GM Edits — Live Layer',
+      desc: 'Plot-driven modifiers applied cleanly on top of the economy and fully reversible via Undo.',
+      cols: ['Target', 'Modifier', 'Simulation Effect', 'Status'],
+      rows: [
+        ['Road Bouranvile — Seynin', 'Condition: 35%', 'Wagon speed -40%, ambush hazard', ['Active', 'warn']],
+        ['Market Escren', 'Iron demand +35%', 'Raises wholesale and retail prices', ['Active', 'warn']],
+        ['Map Pin', 'Iron Senate Blockade', 'Synced to GM-notes.md', ['Saved', '']],
+      ]
+    }
+  ]
+};
+
+let curLang = 'uk';
+let curWbIdx = 0;
+let atlasMode = 'trade';
+let simMonthIdx = 3;
+let simYear = 1250;
+let selectedCityId = 0;
+let animPhase = 0;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const CITIES = [
+  { id: 0, x: 0.24, y: 0.44, cap: true, port: false, stateUk: 'Столиця Ондії', stateEn: 'Capital of Ondia', nameUk: 'Буранвіль', nameEn: 'Bouranvile', grain: 102, iron: 112, arms: 108, threat: 15 },
+  { id: 1, x: 0.44, y: 0.30, cap: false, port: false, stateUk: 'Гірський рубіж', stateEn: 'Highland March', nameUk: 'Булуінемар', nameEn: 'Buluinemar', grain: 118, iron: 84, arms: 96, threat: 48 },
+  { id: 2, x: 0.46, y: 0.62, cap: false, port: true, stateUk: 'Торговий вузол', stateEn: 'Trade Hub', nameUk: 'Сейнін', nameEn: 'Seynin', grain: 94, iron: 106, arms: 104, threat: 22 },
+  { id: 3, x: 0.72, y: 0.38, cap: true, port: false, stateUk: 'Залізний Сенат', stateEn: 'Iron Senate', nameUk: 'Несплой', nameEn: 'Nesploy', grain: 114, iron: 78, arms: 91, threat: 72 },
+  { id: 4, x: 0.78, y: 0.68, cap: false, port: true, stateUk: 'Західний порт', stateEn: 'Western Port', nameUk: 'Ескрін', nameEn: 'Escren', grain: 89, iron: 120, arms: 118, threat: 38 },
+];
+
+const ROUTES = [
+  { a: 0, b: 1, sea: false, flow: 0.7 },
+  { a: 0, b: 2, sea: false, flow: 0.9 },
+  { a: 1, b: 3, sea: false, flow: 0.5 },
+  { a: 2, b: 4, sea: true, flow: 0.95 },
+  { a: 3, b: 4, sea: false, flow: 0.8 },
+];
+
+function setLang(lang) {
+  curLang = lang;
+  document.documentElement.lang = lang;
+  document.getElementById('btn-lang-uk').classList.toggle('active', lang === 'uk');
+  document.getElementById('btn-lang-en').classList.toggle('active', lang === 'en');
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (I18N[lang][k]) el.textContent = I18N[lang][k];
+  });
+  renderWorkbench();
+  updateAtlasInspector();
+  drawMiniAtlas();
+}
+
+function selectWorkbench(idx) {
+  curWbIdx = idx;
+  document.querySelectorAll('.wb-tab').forEach((btn, i) => {
+    btn.classList.toggle('active', i === idx);
+    btn.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+  });
+  renderWorkbench();
+}
+
+function renderWorkbench() {
+  const item = WB_DATA[curLang][curWbIdx];
+  const panel = document.getElementById('wb-panel');
+  const head = item.cols.map(c => `<th>${c}</th>`).join('');
+  const body = item.rows.map(r => {
+    const cells = r.slice(0, -1).map(v => `<td>${v}</td>`).join('');
+    const [stTxt, stCls] = r[r.length - 1];
+    return `<tr>${cells}<td class="wb-status ${stCls}">${stTxt}</td></tr>`;
+  }).join('');
+  panel.innerHTML = `<h3>${item.title}</h3><p>${item.desc}</p><table class="wb-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function setAtlasMode(mode) {
+  atlasMode = mode;
+  document.getElementById('mode-trade').classList.toggle('active', mode === 'trade');
+  document.getElementById('mode-war').classList.toggle('active', mode === 'war');
+  drawMiniAtlas();
+}
+
+function stepMiniAtlas() {
+  simMonthIdx += 1;
+  if (simMonthIdx >= 12) { simMonthIdx = 0; simYear += 1; }
+  CITIES.forEach((c, i) => {
+    const wave = Math.round(Math.sin(simMonthIdx * 0.7 + i * 1.3) * 8);
+    c.grain = Math.max(72, Math.min(148, c.grain + wave));
+    c.iron = Math.max(70, Math.min(142, c.iron - Math.round(wave * 0.6)));
+    c.arms = Math.max(75, Math.min(145, c.arms + Math.round((c.threat - 40) * 0.1)));
+    c.threat = Math.max(10, Math.min(92, c.threat + Math.round(Math.cos(simMonthIdx + i) * 7)));
+  });
+  updateAtlasInspector();
+  drawMiniAtlas();
+}
+
+function updateAtlasInspector() {
+  const era = curLang === 'uk' ? 'Н.Е.' : 'N.E.';
+  document.getElementById('atlas-date').textContent = `${I18N[curLang].months[simMonthIdx]}, ${simYear} ${era}`;
+  const c = CITIES[selectedCityId];
+  document.getElementById('insp-name').textContent = curLang === 'uk' ? c.nameUk : c.nameEn;
+  document.getElementById('insp-meta').textContent = ` — ${curLang === 'uk' ? c.stateUk : c.stateEn}`;
+  const pr = document.getElementById('insp-prices');
+  if (curLang === 'uk') {
+    pr.innerHTML = `<span>Зерно ${c.grain}%</span><span>Залізо ${c.iron}%</span><span>Зброя ${c.arms}%</span><span>Загроза ${c.threat}/100</span>`;
+  } else {
+    pr.innerHTML = `<span>Grain ${c.grain}%</span><span>Iron ${c.iron}%</span><span>Arms ${c.arms}%</span><span>Threat ${c.threat}/100</span>`;
+  }
+}
+
+function drawMiniAtlas() {
+  const cv = document.getElementById('mini-atlas');
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Abyss sea background
+  ctx.fillStyle = '#0c1724';
+  ctx.fillRect(0, 0, w, h);
+
+  // Faint chart graticule
+  ctx.strokeStyle = 'rgba(236, 229, 213, 0.05)';
+  ctx.lineWidth = 1;
+  for (let gx = 64; gx < w; gx += 64) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
+  for (let gy = 64; gy < h; gy += 64) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+
+  // Stylised continent polygon
+  const coast = [
+    [0.10, 0.36], [0.18, 0.22], [0.38, 0.16], [0.62, 0.18],
+    [0.84, 0.26], [0.89, 0.48], [0.82, 0.72], [0.68, 0.64],
+    [0.54, 0.52], [0.46, 0.70], [0.24, 0.74], [0.12, 0.56],
+  ];
+  ctx.beginPath();
+  coast.forEach(([px, py], i) => {
+    const x = px * w, y = py * h;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = '#14263a';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(200, 150, 62, 0.45)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // State border divider
+  ctx.beginPath();
+  ctx.moveTo(0.55 * w, 0.18 * h);
+  ctx.lineTo(0.57 * w, 0.36 * h);
+  ctx.lineTo(0.54 * w, 0.52 * h);
+  ctx.strokeStyle = 'rgba(236, 229, 213, 0.22)';
+  ctx.setLineDash([5, 5]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Routes
+  ROUTES.forEach((rt, idx) => {
+    const ca = CITIES[rt.a], cb = CITIES[rt.b];
+    const ax = ca.x * w, ay = ca.y * h, bx = cb.x * w, by = cb.y * h;
+    const isWar = atlasMode === 'war' && (ca.threat > 50 || cb.threat > 50);
+    ctx.beginPath();
+    if (rt.sea) {
+      const mx = (ax + bx) * 0.5, my = Math.max(ay, by) + 28;
+      ctx.moveTo(ax, ay); ctx.quadraticCurveTo(mx, my, bx, by);
+      ctx.setLineDash([6, 4]);
+    } else {
+      ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+    }
+    ctx.strokeStyle = isWar ? 'rgba(184, 75, 75, 0.85)' : (rt.sea ? 'rgba(73, 179, 167, 0.72)' : 'rgba(200, 150, 62, 0.65)');
+    ctx.lineWidth = 1.4 + rt.flow * 1.4;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (!reduceMotion && atlasMode === 'trade') {
+      const t = ((animPhase * 0.004 + idx * 0.23) % 1);
+      let px, py;
+      if (rt.sea) {
+        const mx = (ax + bx) * 0.5, my = Math.max(ay, by) + 28;
+        px = (1 - t) * (1 - t) * ax + 2 * (1 - t) * t * mx + t * t * bx;
+        py = (1 - t) * (1 - t) * ay + 2 * (1 - t) * t * my + t * t * by;
+      } else {
+        px = ax + (bx - ax) * t;
+        py = ay + (by - ay) * t;
+      }
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fillStyle = rt.sea ? '#49b3a7' : '#e0af5a';
+      ctx.fill();
+    }
+  });
+
+  // Cities
+  CITIES.forEach(c => {
+    const cx = c.x * w, cy = c.y * h;
+    const sel = c.id === selectedCityId;
+    if (atlasMode === 'war' && c.threat > 50) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(184, 75, 75, 0.24)';
+      ctx.fill();
+    }
+    if (sel) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+      ctx.strokeStyle = '#e0af5a';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, c.cap ? 5.5 : 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = c.port ? '#49b3a7' : (c.cap ? '#e0af5a' : '#ece5d5');
+    ctx.fill();
+    ctx.strokeStyle = '#0c1724';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = sel ? '#e0af5a' : '#ece5d5';
+    ctx.fillText(curLang === 'uk' ? c.nameUk : c.nameEn, cx, cy - 13);
+  });
+}
+
+document.getElementById('mini-atlas').addEventListener('click', e => {
+  const cv = e.currentTarget;
+  const r = cv.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = selectedCityId, bestD = 32;
+  CITIES.forEach(c => {
+    const d = Math.hypot(mx - c.x * r.width, my - c.y * r.height);
+    if (d < bestD) { bestD = d; best = c.id; }
+  });
+  selectedCityId = best;
+  updateAtlasInspector();
+  drawMiniAtlas();
+});
+
+function copyCmd(btn, targetId) {
+  const txt = document.getElementById(targetId)?.textContent || '';
+  if (!navigator.clipboard) return;
+  navigator.clipboard.writeText(txt).then(() => {
+    btn.textContent = I18N[curLang].copied_btn;
+    setTimeout(() => { btn.textContent = I18N[curLang].copy_btn; }, 1600);
+  });
+}
+
+window.addEventListener('resize', drawMiniAtlas);
+renderWorkbench();
+updateAtlasInspector();
+drawMiniAtlas();
+if (!reduceMotion) {
+  (function tick() {
+    animPhase += 1;
+    if (atlasMode === 'trade') drawMiniAtlas();
+    requestAnimationFrame(tick);
+  })();
+}
+</script>
+</body>
+</html>
