@@ -5,25 +5,25 @@ cd /d "%~dp0"
 set "PYTHONUTF8=1"
 
 echo ============================================
-echo   Feria-Sim - Автоматичне встановлення та сетап
+echo   Feria-Sim - Automatic Install ^& Setup
 echo ============================================
 
 python --version >nul 2>&1
 if errorlevel 1 (
-    echo [ПОМИЛКА] Python не знайдено у PATH. Встановіть Python 3.12+ з python.org.
+    echo [ERROR] Python was not found in PATH. Install Python 3.12+ from python.org.
     pause
     exit /b 1
 )
 
-echo [1/2] Встановлення пакету та прискорювачів/бібліотек зору...
+echo [1/2] Installing package and optional vision/speed dependencies...
 python -m pip install -e ".[all]"
 if errorlevel 1 (
-    echo [УВАГА] Не вдалося встановити всі опціональні пакети. Пробую базову установку...
+    echo [WARN] Could not install all optional packages. Falling back to core install...
     python -m pip install -e . --no-deps
 )
 
-echo [2/2] Налаштування Tesseract OCR (ukr+eng) та стартового світу...
+echo [2/2] Setting up Tesseract OCR (ukr+eng) and starter world...
 python -m feria_sim setup
 echo.
-echo Готово! Тепер ви можете запускати програму подвійним кліком по start_feria.bat.
+echo Done! You can now double-click start_feria.bat to launch Feria-Sim.
 pause
