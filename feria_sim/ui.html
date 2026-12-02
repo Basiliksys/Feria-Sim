@@ -1,21 +1,24 @@
 <!DOCTYPE html>
-<html lang="uk">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Ферія — Симуляція економіки та подій</title>
+<title>Feria-Sim — World Economy &amp; D&amp;D Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --ink: #060a10; --ink-2: #0b121c; --ink-3: #101a27; --ink-4: #162334;
-    --parchment: #e7dec8; --parchment-dim: #bdb299; --verdigris: #2b6e62; --verdigris-bright: #3a8b7c;
-    --oxblood: #7c2d39; --brass: #c59b57; --brass-bright: #dfb66f; --brass-dim: rgba(197, 155, 87, 0.28);
-    --slate: #8192a8;
+    --ink: #0c1724; --ink-2: #112031; --ink-3: #142538; --ink-4: #1a2f46;
+    --parchment: #ece5d5; --parchment-dim: #b4c0ce; --verdigris: #2a8c82; --verdigris-bright: #49b3a7;
+    --oxblood: #8c3340; --brass: #c8963e; --brass-bright: #e0af5a; --brass-dim: rgba(200, 150, 62, 0.28);
+    --slate: #93a4b8;
     --bg: var(--ink); --panel: var(--ink-2); --card: var(--ink-3);
-    --border: rgba(231,222,200,0.16); --rule: rgba(231,222,200,0.11);
+    --border: rgba(236,229,213,0.14); --rule: rgba(236,229,213,0.10);
     --text: var(--parchment); --muted: var(--slate);
-    --accent: var(--brass); --accent2: #8bb4a8;
-    --good: #68a37b; --ok: #68a37b; --bad: #d4656d; --warn: var(--brass-bright); --warn-soft: #9fb082;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --accent: var(--brass); --accent2: #72c4b8;
+    --good: #6cb085; --ok: #6cb085; --bad: #df6c75; --warn: var(--brass-bright); --warn-soft: #9fb082;
+    --serif: 'Cormorant Garamond', Georgia, serif;
+    --sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
   * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(197,155,87,0.34) rgba(6,10,16,0.65); }
   ::-webkit-scrollbar { width: 7px; height: 7px; }
@@ -57,13 +60,18 @@
   .action-bar button { white-space: normal; text-align: left; }
   button:hover { border-color: var(--brass); background: rgba(22,35,52,0.92); color: #fff8ea; }
   button.primary {
-    background: linear-gradient(180deg, #358274 0%, #255d52 100%);
-    border-color: #3f9383; color: #f4eedf; font-weight: 500;
+    background: var(--verdigris);
+    border-color: var(--verdigris-bright); color: #f6f2e8; font-weight: 600;
   }
-  button.primary:hover { background: linear-gradient(180deg, #3d9484 0%, #2b6e62 100%); border-color: var(--brass); }
-  button.danger { background: rgba(124,45,57,0.22); border-color: var(--oxblood); color: #e6a3a8; }
-  button.danger:hover { background: rgba(124,45,57,0.45); border-color: var(--bad); }
+  button.primary:hover { background: var(--verdigris-bright); border-color: var(--brass-bright); color: #08121b; }
+  button.danger { background: rgba(140,51,64,0.20); border-color: var(--oxblood); color: #f0b2b7; }
+  button.danger:hover { background: rgba(140,51,64,0.42); border-color: var(--bad); }
   button:disabled { opacity: 0.42; cursor: not-allowed; }
+  .lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; background: rgba(12,23,36,0.75); }
+  .lang-switch button { border: none; border-radius: 0; padding: 5px 9px; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; letter-spacing: 0.03em; }
+  .lang-switch button + button { border-left: 1px solid var(--rule); }
+  .lang-switch button.active { background: var(--brass); color: var(--ink); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
   nav {
     display: flex; gap: 2px; padding: 0 20px; background: rgba(10,17,26,0.96);
     border-bottom: 1px solid var(--rule); overflow-x: auto;
@@ -87,14 +95,13 @@
   .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .card {
-    background: linear-gradient(180deg, rgba(20,32,48,0.52) 0%, rgba(11,18,28,0.96) 100%);
-    border: 1px solid rgba(231,222,200,0.12); border-top-color: rgba(197,155,87,0.22);
+    background: var(--ink-3);
+    border: 1px solid var(--border); border-top: 1px solid rgba(200,150,62,0.24);
     border-radius: 4px; padding: 15px 17px; min-width: 0;
-    box-shadow: 0 12px 30px -16px rgba(0,0,0,0.72), inset 0 1px 0 rgba(231,222,200,0.05);
   }
   .card.featured {
-    border-color: rgba(197,155,87,0.34);
-    background: linear-gradient(180deg, rgba(26,40,58,0.62) 0%, rgba(11,18,28,0.97) 100%);
+    border-color: rgba(200,150,62,0.40);
+    background: var(--ink-4);
   }
   .card h3, .ledger-title {
     margin: 0 0 11px; font-size: 16.5px; color: var(--parchment);
@@ -116,8 +123,8 @@
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); }
   thead th {
-    position: sticky; top: 0; z-index: 2; background: #0d1623; color: var(--muted);
-    font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    position: sticky; top: 0; z-index: 2; background: var(--ink-2); color: var(--muted);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
     box-shadow: inset 0 -1px 0 var(--brass-dim); cursor: pointer;
   }
   tbody tr:hover td { background: rgba(197,155,87,0.075); }
@@ -167,7 +174,7 @@
   }
   .modal-bg.open { display: flex; }
   .modal {
-    background: linear-gradient(180deg, #0d1622 0%, #070c14 100%);
+    background: var(--ink-2);
     border: 1px solid var(--brass); border-radius: 4px; max-width: 600px; width: 100%; padding: 20px 22px;
     box-shadow: 0 24px 64px rgba(0,0,0,0.75);
   }
@@ -195,7 +202,7 @@
   .builder-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .builder-actions { display: flex; gap: 4px; flex-wrap: nowrap; flex-shrink: 0; align-items: center; }
   .guide-highlight { box-shadow: 0 0 0 2px var(--brass-bright), 0 0 26px rgba(223,182,111,0.36) !important; border-color: var(--brass-bright) !important; transition: box-shadow .25s ease; }
-  .guide-banner { margin-bottom: 14px; border-left: 3px solid var(--brass-bright); background: linear-gradient(135deg, rgba(35,54,74,0.68) 0%, rgba(11,18,28,0.96) 100%); }
+  .guide-banner { margin-bottom: 14px; border-left: 3px solid var(--brass-bright); background: var(--ink-3); }
   .guide-steps-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .guide-step-pill { padding: 4px 9px; border-radius: 3px; border: 1px solid var(--rule); background: rgba(6,10,16,0.62); color: var(--parchment-dim); font-size: 12px; cursor: pointer; }
   .guide-step-pill:hover { border-color: var(--brass); color: var(--parchment); }
@@ -203,7 +210,7 @@
   .guide-step-pill.done { border-color: rgba(104,163,123,0.55); color: var(--good); }
   .guide-dock {
     position: fixed; right: 18px; bottom: 18px; width: min(510px, calc(100vw - 28px)); max-height: 86vh; overflow-y: auto; z-index: 45;
-    background: linear-gradient(180deg, #132033 0%, #09111b 100%);
+    background: var(--ink-2);
     border: 1px solid var(--brass); border-top: 3px solid var(--brass-bright); border-radius: 5px;
     padding: 13px 15px; box-shadow: 0 20px 50px rgba(0,0,0,0.78); display: none;
   }
@@ -263,6 +270,7 @@
       <button onclick="openSlotsModal()">💾 Слоти</button>
       <button onclick="openMapModal()">🗺 Завантажити карту</button>
       <button id="btn-world-guide" onclick="toggleWorldGuide()" title="Інтерактивний покроковий гайд зі створення свого світу">📖 Гайд</button>
+      <span class="lang-switch" role="group" aria-label="Interface language"><button type="button" id="ui-lang-en" onclick="setUiLang('en')">EN</button><button type="button" id="ui-lang-uk" onclick="setUiLang('uk')">UK</button></span>
     </span>
   </div>
 </header>
@@ -1293,7 +1301,8 @@ function fmtN(x) {
 }
 function toast(msg) {
   const el = document.getElementById('toast');
-  el.textContent = msg; el.style.display = 'block';
+  el.textContent = typeof translateUiText === 'function' ? translateUiText(String(msg ?? '')) : msg;
+  el.style.display = 'block';
   clearTimeout(toast._t); toast._t = setTimeout(() => el.style.display = 'none', 4500);
 }
 async function api(url, body) {
@@ -1364,7 +1373,9 @@ async function refresh() {
   const sourceChanged = (_lastMapSource !== null && _lastMapSource !== mapSource);
   _lastMapKey = mapKey;
   _lastMapSource = mapSource;
-  document.title = `${DATA.world_name} — Симуляція економіки та подій`;
+  document.title = UI_LANG === 'en'
+    ? `${DATA.world_name} — World Economy & D&D Simulator`
+    : `${DATA.world_name} — Симуляція економіки та подій`;
   document.getElementById('h-brand').textContent = '⚔ ' + (DATA.world_name || 'Ферія');
   const badge = document.getElementById('map-econ-badge');
   if (badge) badge.textContent = DATA.has_native_economy ? 'економіка з .map' : 'синтезована економіка';
@@ -1420,6 +1431,7 @@ async function refresh() {
   if (document.getElementById('tab-builder').classList.contains('active')) refreshBuilderTab();
   syncMapUnderlayImage();
   drawMap();
+  if (typeof applyUiLangToDom === 'function') applyUiLangToDom(document.body);
   return DATA;
 }
 
@@ -4467,6 +4479,180 @@ const WORLD_GUIDE_STEPS = [
   },
 ];
 
+const WORLD_GUIDE_STEPS_EN = [
+  {
+    phase: 'Step 1 · Setup',
+    title: '1. Preparation & 1-Click OCR Setup (Tesseract ukr+eng)',
+    tab: 'builder',
+    target: '#card-builder-image',
+    body: 'Before building your world, choose the easiest starting point: import a map screenshot, generate a procedural world, start from a blank canvas, or load an Azgaar .map/.json file. For automatic recognition of English and Ukrainian labels on screenshots, verify the top-right badge is green ("OCR: Tesseract ready (ukr + eng)").',
+    checklist: [
+      'Check the "OCR: Tesseract..." badge in the "Create World from Map Screenshot" card.',
+      'If ukr or Tesseract is missing, click "⚙ Auto-Setup OCR (ukr+eng)".',
+      'For daily Windows launch, simply double-click start_feria.bat in the project folder.'
+    ],
+    details: 'Auto-setup downloads the official ukr.traineddata directly into local save/tessdata/ without administrator rights (UAC) and copies eng/osd packs there. Even if Program Files previously threw Access Denied, OCR works automatically after clicking setup.',
+    tip: 'Zero-terminal launch: setup_feria.bat installs dependencies, and start_feria.bat opens the dashboard in one click.',
+    actionLabel: '⚙ Auto-Setup OCR',
+    action: () => { setupOcrFromUI(); },
+    secondaryLabel: '📑 Setup Reference',
+    secondaryAction: () => { openGuideModal(); },
+  },
+  {
+    phase: 'Step 2 · Screenshot',
+    title: '2. Screenshot → World: Contours, OCR Labels & Underlay',
+    tab: 'builder',
+    target: '#card-builder-image',
+    body: 'If you have a political map screenshot (Azgaar, Inkarnate, Wonderdraft, Fantasy Map Simulator), copy it to the clipboard and press Ctrl+V in this window, or drag and drop the file into the upload zone.',
+    checklist: [
+      'Set World Name, Max States (e.g. 10), Year, and Era.',
+      'Click "🔍 Recognize Map Screenshot" — OpenCV extracts ocean, land, lakes, rivers, and colored regions while Tesseract reads labels.',
+      'Review and edit state/city names in the preview table; merge stray fragments with the "Merge with…" dropdown.',
+      'Click "✨ Confirm & Create World", then toggle "🖼 Underlay" and its opacity slider on the main map.'
+    ],
+    details: 'Maps with solid colored state fills and blue/dark-blue oceans recognize best. Common pitfall: tiny islands or text shadows create extra state fragments — instead of deleting them blindly, merge them into the right state via merge_into ("Merge with…").',
+    tip: 'After finalizing, your original screenshot stays available as a translucent underlay beneath the vector map!',
+    actionLabel: '🖼 Focus Screenshot Upload',
+    action: () => { showTab('builder'); document.getElementById('img-dropzone')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+  },
+  {
+    phase: 'Step 3 · Foundation',
+    title: '3. World from Scratch: Procedural Generator, Blank Canvas, or .map',
+    tab: 'builder',
+    target: '#card-builder-create',
+    body: 'When building without a screenshot, use "✨ Create New Map from Scratch". Choose "Procedural World" (ready continents, states, ports, and markets in one click) or "Blank Canvas" (pure ocean for hand drawing).',
+    checklist: [
+      'Enter Name, Year, Era, and Seed (the same Seed reproduces identical geometry).',
+      'For a procedural start, pick the number of States (2–30), Cities, and Continents.',
+      'Check "Save map to library" to store the template immediately in save/maps/.'
+    ],
+    details: 'If you already have a .map / .map.gz / .json file from Azgaar Fantasy Map Generator, click "🗺 Load Map" in the top bar — the economy and all 71 goods adapt automatically to your map biomes.',
+    tip: 'Even when launching without --map for the first time, Feria-Sim now generates a starter procedural world automatically.',
+    actionLabel: '✨ Go to Create Map',
+    action: () => { showTab('builder'); document.getElementById('mb-name')?.focus(); },
+  },
+  {
+    phase: 'Step 4 · Terrain',
+    title: '4. Map Terrain: Land, Islands, Lakes & Rivers',
+    tab: 'overview',
+    target: '#map-editor-bar',
+    body: 'Geography directly drives climate (latitude belts from equator to poles), raw resource extraction, ports, and sea lanes. Enable "🛠 Editor" on the main map to draw terrain directly on the Canvas.',
+    checklist: [
+      'Click "🛠 Editor" in the map toolbar (or the quick button below).',
+      'Select "🏝 Draw Land", "🌊 Draw Lake", or "〰 Draw River".',
+      'Click polygon vertices on the map and press "✓ Finish Contour" — state borders update automatically.'
+    ],
+    details: 'Watch latitude (Y coordinate): top and bottom edges are colder (furs, iron, timber), while the middle belt is temperate/subtropical (grain, wine, silk, spices). Rivers boost nearby city fertility and lower local transport cost.',
+    tip: 'If you misplace a vertex while drawing, click "✕ Cancel" in the editor bar or "↩ Undo" in the header after saving.',
+    actionLabel: '🏝 Draw Land on Map',
+    action: () => { showTab('overview'); toggleMapEditor(true); const s = document.getElementById('me-tool'); if (s) s.value = 'draw_land'; setMapTool('draw_land'); },
+  },
+  {
+    phase: 'Step 5 · Politics',
+    title: '5. World States: Governments, Rulers, Currency & Treasury',
+    tab: 'builder',
+    target: '#card-builder-states',
+    body: 'In "👑 World States", shape your setting’s political map: kingdoms, empires, merchant republics, theocracies, or clan leagues. Each state tracks its own treasury, tax policy, currency, and army.',
+    checklist: [
+      'Enter Name, Government form, and pick the state territory color.',
+      'Specify Ruler name, Currency (e.g. "Gold Crown"), and starting Treasury.',
+      'Fill in "Capital (for new state)" — the city and primary market are created together.'
+    ],
+    details: 'Common pitfall on a blank canvas: a state with zero cities has no territory polygon on the map until you add at least one settlement or capital.',
+    tip: 'The "Edit" button in the states list lets you update name, color, ruler, or treasury without regenerating the world.',
+    actionLabel: '👑 Focus States Form',
+    action: () => { showTab('builder'); document.getElementById('bs-uk')?.focus(); },
+  },
+  {
+    phase: 'Step 6 · Cities',
+    title: '6. Cities, Ports, Markets, Raw Goods & Crafts',
+    tab: 'builder',
+    target: '#card-builder-burgs',
+    body: 'Cities are the core of the economy and D&D points of interest. Add them with exact parameters in the builder ("🏙 Cities, Markets & Coordinates") or click directly on the map with "🏙 + City on Click".',
+    checklist: [
+      'Click "🎯 Pick on Map" to visually choose X/Y coordinates.',
+      'Set Population (k) and toggle flags: Capital, Port, Walls, Separate Market.',
+      'Enter comma-separated Raw Goods (e.g. Grain, Iron) and Crafts (e.g. Weapons, Cloth).'
+    ],
+    details: 'Ports automatically link via sea routes to other coastal markets when routes recalculate. "Separate Market" turns a city into an independent trade hub with its own price level and player shop.',
+    tip: 'In large kingdoms, marking 1–3 key cities per state as "Separate Market" keeps trade simulation crisp and readable.',
+    actionLabel: '🏙 Pick City on Map',
+    action: () => { pickCoordsOnMap('bb'); },
+  },
+  {
+    phase: 'Step 7 · Routes & D&D',
+    title: '7. Provinces, Governors, Trade Routes & D&D Markers',
+    tab: 'builder',
+    target: '#card-builder-edges',
+    body: 'Divide major realms into provinces ("🗺 Provinces & Governors") with specializations and lord loyalty. In "🔗 Routes & Location Markers", connect markets with roads and place D&D adventure sites.',
+    checklist: [
+      'Connect neighboring cities with trails, roads, highways, or sea lanes (2-click tool on map: "🔗 + Route").',
+      'Create 2–4 provinces for large states — provinces can be occupied and annexed individually during wars.',
+      'Place location markers: ruins, dungeons, mines, portals, volcanoes, or ancient towers.'
+    ],
+    details: 'Road tier (trail → road → highway) directly caps caravan throughput, freight costs, and party travel time in the Route Calculator.',
+    tip: 'With "🛠 Editor" active on the map, you can add routes in 2 clicks without scrolling long dropdowns.',
+    actionLabel: '🔗 Draw Route on Map',
+    action: () => { showTab('overview'); toggleMapEditor(true); const s = document.getElementById('me-tool'); if (s) s.value = 'add_route'; setMapTool('add_route'); },
+  },
+  {
+    phase: 'Step 8 · Obsidian, Goods & GM',
+    title: '8. Import Any Obsidian Text, Goods & Live GM Overrides',
+    tab: 'builder',
+    target: '#card-builder-obsidian',
+    body: 'In "🔮 Import Text & Notes from Obsidian", paste even unstructured draft notes (no templates or # headings needed) or scan an entire vault. The local parser extracts dash keys ("King - …", "Capital - …"), folder context, noble tables, multi-section files, NPCs, and quest hooks while filtering out noise.',
+    checklist: [
+      'Paste text, select .md file(s), or click "📂 Scan Vault (.md)" and open Preview.',
+      'Inspect States, Cities, Provinces, NPCs, Quests, and Markers tabs, edit inline, remove unwanted rows, or add missing ones.',
+      'Click "✅ Apply Verified to World" — NPCs and quests appear immediately on the D&D Table!'
+    ],
+    details: 'The parser handles both structured markdown and freeform notes ("Government type - ...", "Burgomaster - ...", "Central city: ...", "### 1. Kingdom ...", noble tables) and shows the source file badge per item.',
+    tip: 'Even if notes refer to a state differently ("Ondian Empire" ↔ "Ondia"), root matching merges lore without duplicates.',
+    actionLabel: '📝 Sample Unstructured Note',
+    action: () => { showTab('builder'); fillObsidianExample(); document.getElementById('obs-md-in')?.focus(); },
+    secondaryLabel: '⚖ Open GM Overrides',
+    secondaryAction: () => { showTab('admin'); },
+  },
+  {
+    phase: 'Step 9 · Saves',
+    title: '9. Map Library, Campaign Slots, Branches (Fork) & Undo',
+    tab: 'builder',
+    target: '#card-builder-import',
+    body: 'Protect your world before session zero. Save a clean template to save/maps/, download a portable .json backup, create named save slots, or fork a "what-if" campaign branch.',
+    checklist: [
+      'Click "💾 Save to Map Library" so your world is always available under "🗺 Load Map".',
+      'Download "⬇ Download .json" as a portable backup or to move between PCs.',
+      'Use "💾 Slots" and "⑂ Create Branch" before experimental wars or multi-year time skips.'
+    ],
+    details: 'Almost every mutating action (simulation steps, city/road edits, GM overrides, quests, config changes) records an Undo snapshot — "↩ Undo" restores both economy and geometry.',
+    tip: 'Save a dedicated "Campaign Start (Month 1)" slot before your players’ first session!',
+    actionLabel: '💾 Open Save Slots',
+    action: () => { openSlotsModal(); },
+  },
+  {
+    phase: 'Step 10 · Play & D&D',
+    title: '10. Time Simulation, Heatmaps & GM D&D Table',
+    tab: 'overview',
+    target: '#map-mode',
+    body: 'Your world is ready! Exit editor mode, advance 1–3 months with "+1 mo" / "+3 mo" in the header, and watch trade flows, prices, and political events unfold. Then switch to "🎲 D&D Table" during live play.',
+    checklist: [
+      'Switch map layers: "Trade Flows", "Provinces", "Market Deficit", "War & Threats".',
+      'On "🎲 D&D Table", check retail shop prices (pp/gp/sp/cp), party route travel, quest board, and NPC generator.',
+      'Sync with Obsidian ("⇄ From Obsidian") or export JSON packs for Foundry VTT.'
+    ],
+    details: 'As the party travels or months advance, shop prices dynamically react to wars, taxes, food index, and plagues (including Black Rust), making the world economy tangible for players.',
+    tip: 'Reopen this guide anytime from the "📖 Guide" button in the header or pause it between sessions.',
+    actionLabel: '🗺 Go to Map Overview',
+    action: () => { showTab('overview'); if (mapEditor.active) toggleMapEditor(false); },
+    secondaryLabel: '🎲 Open D&D Table',
+    secondaryAction: () => { showTab('dnd'); },
+  },
+];
+
+function getGuideSteps() {
+  return (typeof UI_LANG !== 'undefined' && UI_LANG === 'en') ? WORLD_GUIDE_STEPS_EN : WORLD_GUIDE_STEPS;
+}
+
 let worldGuideState = { status: 'stopped', step: 0 };
 try {
   const savedGuide = JSON.parse(localStorage.getItem(GUIDE_STORAGE_KEY) || 'null');
@@ -4485,9 +4671,10 @@ function _clearGuideHighlights() {
   document.querySelectorAll('.guide-highlight').forEach(el => el.classList.remove('guide-highlight'));
 }
 function renderGuideUI() {
+  const steps = getGuideSteps();
   const st = worldGuideState;
-  const idx = Math.max(0, Math.min(WORLD_GUIDE_STEPS.length - 1, st.step));
-  const cur = WORLD_GUIDE_STEPS[idx];
+  const idx = Math.max(0, Math.min(steps.length - 1, st.step));
+  const cur = steps[idx];
 
   // Верхній банер у Конструкторі світу
   const tagEl = document.getElementById('gb-status-tag');
@@ -4522,7 +4709,7 @@ function renderGuideUI() {
 
   const strip = document.getElementById('gb-steps-strip');
   if (strip) {
-    strip.innerHTML = WORLD_GUIDE_STEPS.map((s, i) => {
+    strip.innerHTML = steps.map((s, i) => {
       const cls = i === idx && st.status !== 'stopped' ? 'active' : (i < idx ? 'done' : '');
       return `<button type="button" class="guide-step-pill ${cls}" onclick="startWorldGuide(${jsArg(i)})">${escHtml(s.title)}</button>`;
     }).join('');
@@ -4609,7 +4796,7 @@ function renderGuideUI() {
 }
 
 function _activateGuideStep(idx) {
-  const step = WORLD_GUIDE_STEPS[idx];
+  const step = getGuideSteps()[idx];
   if (!step) return;
   if (step.tab) showTab(step.tab);
   renderGuideUI();
@@ -4672,14 +4859,14 @@ function nextGuideStep() {
   }
 }
 function runGuideQuickAction() {
-  const step = WORLD_GUIDE_STEPS[worldGuideState.step];
+  const step = getGuideSteps()[worldGuideState.step];
   if (step && typeof step.action === 'function') {
     step.action();
     setTimeout(() => renderGuideUI(), 80);
   }
 }
 function runGuideSecondaryAction() {
-  const step = WORLD_GUIDE_STEPS[worldGuideState.step];
+  const step = getGuideSteps()[worldGuideState.step];
   if (step && typeof step.secondaryAction === 'function') {
     step.secondaryAction();
     setTimeout(() => renderGuideUI(), 80);
@@ -4716,7 +4903,7 @@ function openGuideModal() {
   _renderGuideSetupBox();
   const box = document.getElementById('guide-modal-body');
   if (box) {
-    box.innerHTML = WORLD_GUIDE_STEPS.map((s, i) => {
+    box.innerHTML = getGuideSteps().map((s, i) => {
       const listHtml = Array.isArray(s.checklist) && s.checklist.length
         ? `<ul class="guide-checklist" style="margin:6px 0">${s.checklist.map(c => `<li>${escHtml(c)}</li>`).join('')}</ul>`
         : '';
@@ -5353,7 +5540,621 @@ async function syncObsidianPassportsFromUI() {
   if (!res.error) await refresh();
 }
 
+// ---------------- BILINGUAL UI LOCALIZATION (EN DEFAULT + UK TOGGLE)
+let UI_LANG = 'en';
+try { UI_LANG = localStorage.getItem('feria_ui_lang') || 'en'; } catch (_) {}
+if (UI_LANG !== 'en' && UI_LANG !== 'uk') UI_LANG = 'en';
+
+const UI_DICT_UK_EN = {
+  // Header & Nav
+  '⚔ ФЕРІЯ': '⚔ FERIA',
+  'Дата:': 'Date:',
+  'Насел.': 'Pop.',
+  'ВВП/міс': 'GDP/mo',
+  'Їжа': 'Food',
+  'Війни': 'Wars',
+  '+1 міс': '+1 mo',
+  '+3 міс': '+3 mo',
+  '+1 рік': '+1 yr',
+  '↩ Крок назад': '↩ Undo',
+  'Скасувати останню дію': 'Undo last action',
+  'Немає дій для скасування': 'Nothing to undo',
+  '📓 В Obsidian': '📓 To Obsidian',
+  '⇄ З Obsidian': '⇄ From Obsidian',
+  'Імпортувати ручні правки з Obsidian': 'Import manual edits from Obsidian',
+  '🎲 Foundry': '🎲 Foundry',
+  'Експорт JSON у Foundry VTT': 'Export JSON to Foundry VTT',
+  '💾 Слоти': '💾 Slots',
+  '🗺 Завантажити карту': '🗺 Load Map',
+  '📖 Гайд': '📖 Guide',
+  'Інтерактивний покроковий гайд зі створення свого світу': 'Interactive step-by-step worldbuilding guide',
+  'Карта й Огляд': 'Map & Overview',
+  'Ринки й Товари': 'Markets & Goods',
+  'Дипломатія та війна': 'Diplomacy & War',
+  'Журнал і Керування (ГМ)': 'Journal & GM Controls',
+  '🎲 D&D Стіл': '🎲 D&D Table',
+  'Хроніка': 'Chronicle',
+  '🛠 Конструктор світу': '🛠 World Builder',
+  // Map & Overview
+  'Карта кампанії': 'Campaign Map',
+  'Шар карти': 'Map Layer',
+  'Політична': 'Political',
+  'Торгові потоки': 'Trade Flows',
+  'Дефіцит ринків': 'Market Deficit',
+  'Лояльність намісників': 'Governor Loyalty',
+  'Війна і загрози': 'War & Threats',
+  'Провінції': 'Provinces',
+  'Географія й спецтовари': 'Geography & Specialties',
+  'Назви': 'Labels',
+  'Маркери': 'Markers',
+  'Шляхи': 'Routes',
+  '✎ GM-шар': '✎ GM Layer',
+  'Увімкнути шар неруйнівних GM-нотаток і правок': 'Toggle non-destructive GM notes & overrides layer',
+  'Підложка': 'Underlay',
+  'Прозорість вихідного скріна': 'Source screenshot opacity',
+  '🛠 Редактор': '🛠 Editor',
+  'Скинути зум': 'Reset Zoom',
+  'економіка з .map': 'economy from .map',
+  'синтезована економіка': 'synthesized economy',
+  'Режим редактора:': 'Editor tool:',
+  '🎯 Вибір / Переміщення міста': '🎯 Select / Move City',
+  '🏙 + Місто в клік': '🏙 + City on Click',
+  '🔗 + Шлях (2 міста)': '🔗 + Route (2 cities)',
+  '📍 + Маркер в клік': '📍 + Marker on Click',
+  '🏝 Малювати суходіл': '🏝 Draw Land',
+  '🌊 Малювати озеро': '🌊 Draw Lake',
+  '〰 Малювати річку': '〰 Draw River',
+  '✓ Завершити контур': '✓ Finish Contour',
+  '✕ Скинути': '✕ Cancel',
+  '✕ Очистити рельєф': '✕ Clear Terrain',
+  'Клікніть по місту або карті': 'Click a city or anywhere on the map',
+  'Коліщатко — зум, клік — деталі': 'Scroll to zoom, click for details',
+  'Суцільна — магістраль, фіолет — контрабанда, ● — караван': 'Solid — highway, purple — smuggling, ● — caravan',
+  'Лінії — потік (магістраль/тракт/стежка/море), фіолет — контрабанда, ⚒ — проєкт': 'Lines — flow (highway/road/trail/sea), purple — smuggling, ⚒ — project',
+  'Від стагнації до дефіциту · блакитні дуги — міграція': 'Stagnation to deficit · cyan arcs — migration',
+  'Коло — лояльність намісника': 'Circle — governor loyalty',
+  'Межі держав · блакитні дуги — біженці · ⚔ — загін': 'State borders · cyan arcs — refugees · ⚔ — party',
+  'Коло — намісник, пунктир — окупація': 'Circle — governor, dashed — occupation',
+  'Кільце — кліматичний пояс, ⚓ — порт, ≈ — річка, зірка — регіон зі specialties': 'Ring — climate belt, ⚓ — port, ≈ — river, star — specialty region',
+  '✎ — нотатка ГМ, пунктир — кастомний маршрут, клік — редагувати': '✎ — GM note, dashed — custom route, click — edit',
+  'Динаміка світу': 'World Dynamics',
+  'Зробіть 2+ місяці симуляції (+1 міс / +3 міс), щоб з’явилися графіки.': 'Run 2+ months of simulation (+1 mo / +3 mo) to populate charts.',
+  'Рішення майстра гри': 'GM Decisions',
+  'Події з варіантами наслідків чекають на вибір. Рішення скасовуються кнопкою «Крок назад».': 'Events with branching outcomes await your choice. Decisions can be undone.',
+  'Активних подій без варіантів вибору немає.': 'No active unbranched events.',
+  'Активні події без варіантів вибору. Нові події з’являться після кроку симуляції.': 'No active events awaiting choice. New events appear after a simulation step.',
+  'Каравани й магістралі': 'Caravans & Highways',
+  'Караванів у дорозі немає': 'No caravans in transit',
+  'Готові магістралі світу': 'World Highways',
+  'Немає магістралей': 'No highways',
+  'Немає магістралей.': 'No highways.',
+  'Реєстр магістралей будується з торгових шляхів карти.': 'The highway registry is built from map trade routes.',
+  'Шляхи з високим торговим потенціалом між сусідніми ринками (стежки й відсутні прямі тракти).': 'High-potential routes between neighboring markets (trails & missing direct roads).',
+  'Усі перспективні напрямки вже розбудовані до максимуму.': 'All high-potential corridors are already upgraded to max tier.',
+  '⚒ Збудувати': '⚒ Build',
+  'Останні важливі події': 'Recent Major Events',
+  'Держави': 'States',
+  'Усі континенти': 'All continents',
+  'Пошук міста або держави...': 'Search city or state...',
+  'Держава': 'State',
+  'Устрій': 'Gov',
+  'Конт.': 'Cont.',
+  'Насел. тис.': 'Pop. k',
+  'ВВП/міс:': 'GDP/mo:',
+  'Казна': 'Treasury',
+  'Стаб.': 'Stab.',
+  'Індекс їжі:': 'Food Index:',
+  'Ціна їжі': 'Food Price',
+  'Спеціалізація': 'Specialty',
+  'Стан': 'Status',
+  'Найбільші міста та споруди': 'Major Cities & Buildings',
+  'Місто': 'City',
+  'Насел.': 'Pop.',
+  'Споруди': 'Buildings',
+  'Забезпечення міст': 'City Supply',
+  // Economy Tab
+  'Світовий каталог': 'World Catalog',
+  'Усі категорії': 'All categories',
+  'Сировина': 'Raw Materials',
+  'Ремесло': 'Crafts',
+  'Розкіш': 'Luxury',
+  'Пошук товару...': 'Search good...',
+  'Товар': 'Good',
+  'Категорія': 'Category',
+  'База': 'Base',
+  'Ціна': 'Price',
+  'Запас': 'Stock',
+  'Попит': 'Demand',
+  'Монополії': 'Monopolies',
+  'Спеціалізація краю': 'Regional Specialties',
+  'Оберіть державу зі списку ліворуч або клацніть по місту на карті.': 'Select a state from the list or click a city on the map.',
+  // Politics Tab
+  'Активні війни': 'Active Wars',
+  'Активних воєн немає': 'No active wars',
+  'На світі панує мир.': 'Peace reigns across the world.',
+  'Оголосити війну': 'Declare War',
+  'Держава А': 'State A',
+  'Держава Б': 'State B',
+  'Опис / привід...': 'Reason / casus belli...',
+  'Укласти мир': 'Make Peace',
+  'Війна для завершення': 'War to end',
+  'Мирний трактат': 'Peace Treaty',
+  'Мирний трактат…': 'Peace treaty…',
+  'Білий мир (status quo)': 'White Peace (status quo)',
+  'Анексія окупованих провінцій': 'Annex occupied provinces',
+  'Репарації (% скарбниці переможеного):': 'Reparations (% of defeated treasury):',
+  'Перемир’я (міс.):': 'Truce (months):',
+  'Васалітет переможеного': 'Vassalize defeated',
+  'Підписати трактат': 'Sign Treaty',
+  'Швидкий мир': 'Quick Peace',
+  'Дипломатичні пакти та фракції': 'Diplomatic Pacts & Factions',
+  'Офіційних союзів, торгових угод чи ембарго немає.': 'No formal alliances, trade pacts, or embargoes.',
+  'Оборонний союз': 'Defensive Alliance',
+  'Торговий пакт (-50% мита)': 'Trade Pact (-50% tariffs)',
+  'Торгове ембарго': 'Trade Embargo',
+  'Укласти': 'Sign',
+  'Розірвати': 'Break',
+  'Провінційні фракції зараз спокійні.': 'Provincial factions are calm right now.',
+  'Придушити': 'Suppress',
+  'Поступка': 'Concede',
+  'Підкуп': 'Bribe',
+  'Гільдії, найманці та ордени': 'Guilds, Mercenaries & Orders',
+  'Гільдії та ордени': 'Guilds & Orders',
+  'Лицарські ордени': 'Knightly Orders',
+  'Найманці': 'Mercenaries',
+  'Династії та спадкоємці': 'Dynasties & Heirs',
+  'Викликати подію вручну': 'Trigger Event Manually',
+  'Запустити подію': 'Trigger Event',
+  '1 — помірна': '1 — moderate',
+  '2 — серйозна': '2 — severe',
+  '3 — катастрофічна': '3 — catastrophic',
+  'Випадкова ціль': 'Random target',
+  'Випадкова сила': 'Random severity',
+  // GM Tab
+  'GM-нотатки й правки': 'GM Notes & Overrides',
+  'GM-редактор': 'GM Editor',
+  'Правки лежать у сейві й скасовуються кнопкою «Крок назад». Порожній редактор не змінює симуляцію.': 'Edits are stored in the save and can be undone. An empty editor leaves the simulation unchanged.',
+  'Нотатка / булавка': 'Note / Pin',
+  'Назва нотатки': 'Note title',
+  'Текст для майстра гри': 'Text for GM',
+  'Клік на порожньому місці — поставити булавку тут': 'Click empty map space to place pin here',
+  'Додатковий попит': 'Extra Demand',
+  'Стан ребра': 'Edge State',
+  'Нотаток немає': 'No notes',
+  'Правок попиту немає': 'No demand overrides',
+  'Правок ребер немає': 'No edge overrides',
+  'Клікніть нотатку, ринок або ребро, щоб підставити ID у форму.': 'Click a note, market, or edge to fill its ID into the form.',
+  'Зберегти': 'Save',
+  'Видалити': 'Delete',
+  'Очистити': 'Clear',
+  'Зберегти в overrides.json': 'Save to overrides.json',
+  'Перейменувати в overrides.json': 'Rename in overrides.json',
+  'Чисте полотно / Налаштування': 'Settings & Config',
+  'Числові межі й логічні перемикачі змінюються негайно після збереження. Кожне збереження можна скасувати.': 'Numeric limits and toggles take effect immediately on save. Every save can be undone.',
+  'Зберегти зміни': 'Save Changes',
+  'Налаштувань поки немає.': 'No settings loaded yet.',
+  '↻ Оновити': '↻ Refresh',
+  // D&D Table Tab
+  'Партія D&D': 'D&D Party',
+  'Назва загону': 'Party name',
+  'Золото загону:': 'Party gold:',
+  'Золото:': 'Gold:',
+  'Місто крамниці': 'Shop city',
+  'Крамниця: купівля за ринковим запасом': 'Shop: Buy from Market Stock',
+  'Товар списується з ринкового запасу; дію можна скасувати.': 'Items are deducted from market stock; action can be undone.',
+  'Фільтр тексту...': 'Filter text...',
+  'Купити': 'Buy',
+  'Кількість': 'Qty',
+  'Базар / Чорний ринок': 'Bazaar / Black Market',
+  'Калькулятор маршруту і небезпеки подорожі': 'Route & Travel Hazard Calculator',
+  'Оберіть два міста й натисніть «Прокласти маршрут».': 'Select two cities and click "Plot Route".',
+  'Прокласти маршрут': 'Plot Route',
+  'Очистити на карті': 'Clear on Map',
+  'Вирушити': 'Depart',
+  'Пішки (36 км/д)': 'On foot (36 km/d)',
+  'Верхи (55 км/д)': 'Mounted (55 km/d)',
+  'Обоз / віз (28 км/д)': 'Wagon (28 km/d)',
+  'Кораблем (морський пріоритет)': 'By ship (sea priority)',
+  'Пішки': 'On foot',
+  'Верхи': 'Mounted',
+  'Обоз': 'Wagon',
+  'Кораблем': 'By ship',
+  'Генератор ігрової сцени': 'Scene Generator',
+  'Натисніть «🎭 Сцена» для миттєвої ігрової заготовки.': 'Click "🎭 Scene" for an instant playable encounter.',
+  '🎭 Сцена': '🎭 Scene',
+  'Авто-сцена за локацією': 'Auto-scene by location',
+  'Таверна і чутки': 'Tavern & Rumors',
+  'Аудієнція у намісника': 'Audience with Governor',
+  'Дорожня пригода / тракт': 'Road Encounter / Trail',
+  'Чорний ринок': 'Black Market',
+  'Генератор персонажів': 'Character / NPC Generator',
+  'Персонажів поки не створено.': 'No characters created yet.',
+  'Дошка оголошень та квестів': 'Quest & Bounty Board',
+  'Прийнятих доручень немає. Візьміть завдання з дошки нижче.': 'No active quests. Accept a contract from the board below.',
+  'Оголошень немає — події світу можуть додати нові. Оновіть дошку після кроку симуляції.': 'No listings — world events may add new ones. Refresh after a simulation step.',
+  'Прийняти': 'Accept',
+  'Відхилити': 'Decline',
+  'Успішно': 'Complete',
+  'Провал': 'Fail',
+  'Власні активи й репутація': 'Player Assets & Reputation',
+  'Власних активів поки немає.': 'No owned assets yet.',
+  'Купити актив': 'Buy Asset',
+  'Майстерня (750 зм)': 'Workshop (750 gp)',
+  'Таверна / заїзд (600 зм)': 'Tavern / Inn (600 gp)',
+  'Торговий караван (400 зм)': 'Trade Caravan (400 gp)',
+  'Шхуна / порт (950 зм)': 'Schooner / Port (950 gp)',
+  'Маєток / база (1200 зм)': 'Estate / Base (1200 gp)',
+  'Керування у вкладці D&D Стіл': 'Managed in D&D Table tab',
+  // Chronicle Tab
+  'Пересувайте повзунок, щоб побачити історичні зміни кордонів провінцій на карті та ключові події епох.': 'Drag the slider to inspect historical border shifts on the map and key era events.',
+  'Сьогодення': 'Present',
+  'Теперішній час': 'Present Day',
+  'Усі віхи': 'All eras',
+  // World Builder Tab
+  '📖 Покроковий гайд: Створення власного світу': '📖 Step-by-Step Guide: Build Your Own World',
+  'Готовий до запуску': 'Ready to start',
+  '▶ Запустити гайд': '▶ Start Guide',
+  '⏸ Пауза': '⏸ Pause',
+  '▶ Продовжити': '▶ Resume',
+  '⏹ Стоп': '⏹ Stop',
+  '📑 Повний довідник': '📑 Full Reference',
+  'Створити світ зі скріна карти (Контури + Tesseract OCR)': 'Create World from Map Screenshot (Contours + Tesseract OCR)',
+  'Перевірка OCR…': 'Checking OCR…',
+  '⚙ Авто-налаштування OCR (ukr+eng)': '⚙ Auto-Setup OCR (ukr+eng)',
+  '⚠ Потрібне налаштування Tesseract OCR.': '⚠ Tesseract OCR setup required.',
+  '⚙ Налаштувати зараз': '⚙ Setup Now',
+  'Перетягніть скрін карти, оберіть файл або натисніть': 'Drag a map screenshot, choose a file, or press',
+  'Формати: .png, .jpg, .webp (Azgaar, Inkarnate, Wonderdraft, Fantasy Map Simulator)': 'Formats: .png, .jpg, .webp (Azgaar, Inkarnate, Wonderdraft, Fantasy Map Simulator)',
+  'Файл не обрано': 'No file chosen',
+  'Назва:': 'Name:',
+  'Макс. держав:': 'Max states:',
+  'Рік:': 'Year:',
+  'Ера:': 'Era:',
+  'Порада: на політичних картах із заливкою кольорів країни та береги розпізнаються найточніше.': 'Tip: political maps with solid country fills recognize borders and coasts most accurately.',
+  '🔍 Розпізнати скрін карти': '🔍 Recognize Map Screenshot',
+  'Попередній перегляд скріна і контурів з’явиться тут': 'Screenshot and contour preview will appear here',
+  'Прозорість контурів:': 'Contour opacity:',
+  'Розпізнані держави (перевірте назви, кольори та об’єднання)': 'Recognized States (verify names, colors & merges)',
+  'Розпізнані та згенеровані міста': 'Recognized & Generated Cities',
+  '✨ Підтвердити та створити світ': '✨ Confirm & Create World',
+  'Згорнути перевірку': 'Collapse review',
+  'Об’єднати з іншою державою': 'Merge with another state',
+  '— Окрема —': '— Separate —',
+  '✨ Створити нову карту з нуля': '✨ Create New Map from Scratch',
+  'Шаблон:': 'Template:',
+  'Процедурний світ (континенти, держави, міста)': 'Procedural World (continents, states, cities)',
+  'Чисте полотно (ручне створення з нуля)': 'Blank Canvas (manual creation from scratch)',
+  'Держав:': 'States:',
+  'Міст:': 'Cities:',
+  'Континентів:': 'Continents:',
+  'Стартовий рік:': 'Start year:',
+  '✨ Створити й відкрити карту': '✨ Create & Open Map',
+  '✨ Створити з нуля': '✨ Create from Scratch',
+  '📥 Підтягування та Експорт власних даних': '📥 Import & Export Custom Data',
+  '📂 Завантажити .json файл даних': '📂 Load .json Data File',
+  '📄 Шаблон JSON': '📄 JSON Template',
+  '📥 Імпортувати у світ': '📥 Import into World',
+  '💾 Зберегти у бібліотеку карт': '💾 Save to Map Library',
+  '⬇ Завантажити .json': '⬇ Download .json',
+  'Назва файлу карти (опційно)': 'Map filename (optional)',
+  '🔮 Імпорт тексту та нотаток із Obsidian': '🔮 Import Text & Notes from Obsidian',
+  '📄 Обрати .md файл(и) з Obsidian': '📄 Choose Obsidian .md File(s)',
+  'Шлях до папки сховища Obsidian': 'Obsidian vault folder path',
+  '📂 Сканувати сховище (.md)': '📂 Scan Vault (.md)',
+  '📝 Приклад нотатки': '📝 Sample Note',
+  '🔍 Розібрати текст (Прев’ю)': '🔍 Parse Text (Preview)',
+  '✨ Імпортувати текст у світ': '✨ Import Text into World',
+  '🔄 Синхронізувати паспорти держав': '🔄 Sync State Passports',
+  '✅ Застосувати перевірене у світ': '✅ Apply Verified to World',
+  '+ Додати': '+ Add',
+  'Видалити з імпорту': 'Remove from import',
+  '👑 Держави світу (створення та редагування)': '👑 World States (Create & Edit)',
+  'Назва (укр.):': 'Name:',
+  'Назва держави (напр. Королівство Арнор)': 'State name (e.g. Kingdom of Arnor)',
+  'Устрій:': 'Government:',
+  'Королівство': 'Kingdom',
+  'Імперія': 'Empire',
+  'Республіка': 'Republic',
+  'Герцогство': 'Duchy',
+  'Князівство': 'Principality',
+  'Теократія': 'Theocracy',
+  'Вільне місто': 'Free City',
+  'Колір держави': 'State color',
+  'Правитель:': 'Ruler:',
+  'Валюта:': 'Currency:',
+  'Валюта (напр. зм)': 'Currency (e.g. gp)',
+  'Казна:': 'Treasury:',
+  'Столиця (для нової держави)': 'Capital (for new state)',
+  '💾 Зберегти державу': '💾 Save State',
+  'Ред.': 'Edit',
+  '🏙 Міста, Ринки та Координати': '🏙 Cities, Markets & Coordinates',
+  'Держава для нового міста': 'State for new city',
+  'Назва міста': 'City name',
+  'Населення (тис.)': 'Population (k)',
+  '🎯 Вказати на карті': '🎯 Pick on Map',
+  '🎯 На карті': '🎯 On Map',
+  'Столиця': 'Capital',
+  'Порт': 'Port',
+  'Мури': 'Walls',
+  'Окремий ринок': 'Separate Market',
+  'Сировина (напр. Зерно, Залізо)': 'Raw goods (e.g. Grain, Iron)',
+  'Ремесла (напр. Зброя, Сукно)': 'Crafts (e.g. Weapons, Cloth)',
+  '💾 Зберегти місто': '💾 Save City',
+  'Показати на карті': 'Show on map',
+  '🗺 Провінції та Намісники': '🗺 Provinces & Governors',
+  'Назва провінції': 'Province name',
+  'Центр:': 'Hub:',
+  'Намісник:': 'Governor:',
+  'Лояльність (0–100):': 'Loyalty (0–100):',
+  'Спеціалізація:': 'Specialty:',
+  '🔗 Шляхи та Маркери локацій': '🔗 Routes & Location Markers',
+  '+ Шлях': '+ Route',
+  'Тракт': 'Road',
+  'Магістраль': 'Highway',
+  'Стежка': 'Trail',
+  'Морський': 'Sea',
+  'Пропускна': 'Capacity',
+  '+ Маркер': '+ Marker',
+  'Назва маркера': 'Marker name',
+  'Назва маркера / підземелля': 'Marker / dungeon name',
+  'Тип маркера': 'Marker type',
+  '🏛 Руїни': '🏛 Ruins',
+  '⚔ Підземелля': '⚔ Dungeon',
+  '⛏ Шахта': '⛏ Mine',
+  '⛩ Святилище': '⛩ Shrine',
+  '⛺ Табір': '⛺ Camp',
+  '🌀 Портал': '🌀 Portal',
+  '🌋 Вулкан': '🌋 Volcano',
+  '🗼 Вежа': '🗼 Tower',
+  'Короткий лор...': 'Short lore...',
+  'Лор / примітка:': 'Lore / note:',
+  'Примітка / лор:': 'Note / lore:',
+  '📦 Товари та Рельєф карти': '📦 Goods & Map Terrain',
+  '+ Товар': '+ Good',
+  'Назва товару': 'Good name',
+  'Базова ціна': 'Base price',
+  'Рельєф полотна:': 'Canvas terrain:',
+  // Modals & Guide Dock
+  'Слоти збережень та знімки кампанії': 'Save Slots & Campaign Snapshots',
+  'Назва збереження (напр. Сесія 12)': 'Save name (e.g. Session 12)',
+  '💾 Зберегти слот': '💾 Save Slot',
+  '⑂ Створити гілку': '⑂ Create Branch',
+  'Створити гілку для what-if без зміни поточного світу': 'Fork a what-if branch without altering the current world',
+  'Збережених слотів поки немає.': 'No saved slots yet.',
+  'Завантажити': 'Load',
+  'Завантажити карту з Azgaar FMG': 'Load Map from Azgaar FMG',
+  'Натисніть або перетягніть файл (.map / .json / .gz)': 'Click or drag a file (.map / .json / .gz)',
+  'Або переключитись на збережену чи нову власну карту:': 'Or switch to a saved or new custom map:',
+  'Немає збережених карт': 'No saved maps',
+  '📖 Повний довідник і сетап створення світу': '📖 Complete Reference & Worldbuilding Setup',
+  '🚀 Швидкий сетап і запуск в 1 клік': '🚀 Quick Setup & 1-Click Launch',
+  '◀ Назад': '◀ Back',
+  'Далі ▶': 'Next ▶',
+  '✓ Завершити': '✓ Finish',
+  '⚡ Відкрити інструмент': '⚡ Open Tool',
+  'Поставити на паузу та згорнути': 'Pause & collapse',
+  'Зупинити гайд': 'Stop guide',
+  'Почати гайд з Кроку 1': 'Start guide from Step 1',
+  '↺ Спочатку': '↺ Restart',
+  '▶ Запустити з цього кроку': '▶ Start from this step',
+  '⚙ Під капотом:': '⚙ Under the hood:',
+  '⚙ Детальніше під капотом і типові помилки': '⚙ Under the hood & common pitfalls',
+  '💡 Порада Майстра:': '💡 GM Tip:',
+  'OCR: Tesseract готовий (ukr + eng)': 'OCR: Tesseract ready (ukr + eng)',
+  'OCR: Tesseract не знайдено': 'OCR: Tesseract not found',
+  'OCR: Tesseract готовий (перезапустіть сервер для статусу мов)': 'OCR: Tesseract ready (restart server for language status)',
+  '⏳ Налаштовую OCR…': '⏳ Setting up OCR…',
+  'Розпізнавання контурів, країн та назв (Tesseract OCR)…': 'Recognizing contours, states, and labels (Tesseract OCR)…',
+  'Імпорт та калібрування економіки (~15–20 с)…': 'Importing and calibrating economy (~15–20 s)…',
+  'Створення світу та калібрування економіки…': 'Creating world and calibrating economy…',
+  'Генерація та калібрування нової карти…': 'Generating and calibrating new map…',
+  'Сканую сховище Obsidian…': 'Scanning Obsidian vault…',
+  'Скрін карти вставлено з буфера обміну!': 'Map screenshot pasted from clipboard!',
+  'Спочатку завантажте або вставте (Ctrl+V) скрін карти': 'First upload or paste (Ctrl+V) a map screenshot',
+  'Спочатку розберіть текст або проскануйте сховище': 'First parse text or scan a vault',
+  'Позначте хоча б одну категорію для імпорту': 'Select at least one category to import',
+  'Дані з Obsidian імпортовано!': 'Obsidian data imported!',
+  'Оберіть файл .map або .json': 'Choose a .map or .json file',
+  'Оберіть файли .md або .txt': 'Choose .md or .txt files',
+  'Вставте текст нотатки або оберіть .md файл(и)': 'Paste note text or choose .md file(s)',
+  'Оберіть дві держави': 'Select two states',
+  'Оберіть місто і споруду': 'Select a city and building',
+  'Виберіть місто й товар': 'Select a city and good',
+  'Оберіть місто призначення': 'Select destination city',
+  'Клікніть по існуючому місту': 'Click an existing city',
+  'Клікайте по карті для створення контуру та натисніть «✓ Завершити контур»': 'Click on the map to draw a contour, then press "✓ Finish Contour"',
+  'Клікніть по потрібній точці на карті, щоб підставити координати X / Y': 'Click any point on the map to fill X / Y coordinates',
+  'Маршрут прибрано з карти': 'Route cleared from map',
+  'Має лишитися хоча б 1 держава': 'At least 1 state must remain',
+  'Крок скасовано': 'Action undone',
+  'Експортовано': 'Exported',
+  'Синхронізовано з Obsidian': 'Synced with Obsidian',
+  'Гайд зупинено. Прогрес збережено — його можна знову запустити кнопкою «📖 Гайд».': 'Guide stopped. Progress saved — reopen anytime with "📖 Guide".',
+  'Вітаємо! Ви пройшли весь детальний 10-кроковий гайд зі створення власного світу.': 'Congratulations! You completed the full 10-step worldbuilding guide.',
+  'Оголошення прибрано з дошки цієї сесії': 'Listing dismissed for this session',
+  'Перезапустіть сервер у терміналі (Ctrl+C → python -m feria_sim serve або start_feria.bat), щоб підтягнути нові функції бекенду.': 'Restart the server in terminal (Ctrl+C → python -m feria_sim serve or start_feria.bat) to load new backend features.',
+  'Усі держави': 'All states',
+  'Усі типи': 'All types',
+  'Будь-яка держава': 'Any state',
+  'На карті': 'On map',
+  'Опис зачіпки...': 'Hook description...',
+  'Назва квесту': 'Quest title',
+  'Назва (необов\'язково)': 'Name (optional)',
+  'Роль (необов’язково)': 'Role (optional)',
+  'Ім\'я NPC': 'NPC name',
+  'Титул / Клас': 'Title / Class',
+  'Статус': 'Status',
+  'Нагорода': 'Reward',
+  'Джерело': 'Source',
+  'Локація': 'Location',
+  'Локація:': 'Location:',
+  'Архів': 'Archive',
+  'Показати': 'Show',
+  'Купити': 'Buy',
+  'Перейменувати': 'Rename',
+  'Перейменувати місто': 'Rename city',
+  'Редагувати державу': 'Edit state',
+  'Держав немає': 'No states',
+  'Держав не знайдено': 'No states found',
+  'Міст немає': 'No cities',
+  'Міст не знайдено': 'No cities found',
+  'Провінцій немає': 'No provinces',
+  'Товарів немає': 'No goods',
+  'Шляхів немає': 'No routes',
+  'Маркерів немає': 'No markers',
+  'немає': 'none',
+  'війна': 'war',
+  'проти': 'vs',
+  'регентство': 'regency',
+  'приєднана': 'annexed',
+  'тіньовий': 'shadow',
+  'море': 'sea',
+  'зм': 'gp',
+  'дн.': 'd.',
+  'тис.': 'k',
+  'млн': 'M',
+};
+
+const _origTextMap = new WeakMap();
+const _origAttrMap = new WeakMap();
+let _translatingDom = false;
+
+function translateUiText(str) {
+  if (UI_LANG !== 'en' || typeof str !== 'string' || !str) return str;
+  const trimmed = str.trim();
+  if (!trimmed) return str;
+  let res = UI_DICT_UK_EN[trimmed];
+  if (res === undefined) {
+    res = trimmed
+      .replace(/^Активний · Крок (\d+)\/(\d+)$/, 'Active · Step $1/$2')
+      .replace(/^На паузі · Крок (\d+)\/(\d+)$/, 'Paused · Step $1/$2')
+      .replace(/^Зупинено \(Крок (\d+)\/(\d+)\)$/, 'Stopped (Step $1/$2)')
+      .replace(/^Гайд на паузі · Крок (\d+)\/(\d+)$/, 'Guide paused · Step $1/$2')
+      .replace(/^Гайд поставлено на паузу \(Крок (\d+)\/(\d+)\)\. Натисніть «▶ Продовжити» будь-коли\.$/, 'Guide paused (Step $1/$2). Click "▶ Resume" anytime.')
+      .replace(/^📖 Гайд \((\d+)\/(\d+) ⏸\)$/, '📖 Guide ($1/$2 ⏸)')
+      .replace(/^▶ Продовжити з кроку (\d+)$/, '▶ Resume from Step $1')
+      .replace(/^Крок (\d+) \/ (\d+)$/, 'Step $1 / $2')
+      .replace(/^Активні каравани \((\d+)\)$/, 'Active Caravans ($1)')
+      .replace(/^Активні події та лиха \((\d+)\)$/, 'Active Events & Disasters ($1)')
+      .replace(/^⚒ Перспективні дороги \((\d+)\)$/, '⚒ Prospective Roads ($1)')
+      .replace(/^Зберегти карту в бібліотеку \((.+)\)$/, 'Save map to library ($1)')
+      .replace(/^Імпорт NPC: (\d+) · Квестів: (\d+)$/, 'Imported NPCs: $1 · Quests: $2')
+      .replace(/^OCR: Лише (.+) \(немає ukr\)$/, 'OCR: Only $1 (missing ukr)')
+      .replace(/^Симуляція просунулась на (\d+) міс\. → (.+)$/, 'Simulated +$1 mo. → $2')
+      .replace(/^Симуляція: (\d+) \/ (\d+) міс…$/, 'Simulating: $1 / $2 mo…')
+      .replace(/^Скасувати: (.+)$/, 'Undo: $1')
+      .replace(/^Проскановано файлів: (\d+) \((.+)\)$/, 'Scanned files: $1 ($2)')
+      .replace(/^Синхронізовано держав: (\d+)$/, 'Synced states: $1')
+      .replace(/^Держав: (\d+) · Міст: (\d+) · Острови\/материки: (\d+) · Озера: (\d+) · OCR слів: (\d+)$/, 'States: $1 · Cities: $2 · Landmasses: $3 · Lakes: $4 · OCR words: $5')
+      .replace(/^Розпізнано держав: (\d+), міст: (\d+)$/, 'Recognized states: $1, cities: $2')
+      .replace(/^Обрано файлів: (\d+) \((.+)\)$/, 'Selected files: $1 ($2)')
+      .replace(/^Обрано: (.+) \((\d+) КБ\)$/, 'Selected: $1 ($2 KB)')
+      .replace(/^Координати обрано: \((.+), (.+)\)$/, 'Coordinates picked: ($1, $2)')
+      .replace(/^Карту збережено в бібліотеку: (.+)$/, 'Map saved to library: $1')
+      .replace(/^Завантажено файл карти: (.+)$/, 'Downloaded map file: $1')
+      .replace(/^Помилка: (.+)$/, 'Error: $1')
+      .replace(/^Некоректний JSON: (.+)$/, 'Invalid JSON: $1');
+  }
+  if (res === trimmed) {
+    // Also convert inline units like "123 зм", "45 дн.", "12.3 тис.", "1.5 млн"
+    res = trimmed
+      .replace(/(\d) зм\b/g, '$1 gp')
+      .replace(/(\d) дн\./g, '$1 d.')
+      .replace(/(\d) тис\./g, '$1k')
+      .replace(/(\d) млн\b/g, '$1M');
+  }
+  const lead = str.match(/^\s*/)[0];
+  const trail = str.match(/\s*$/)[0];
+  return lead + res + trail;
+}
+
+function applyUiLangToDom(root = document.body) {
+  if (!root || _translatingDom) return;
+  _translatingDom = true;
+  try {
+    document.documentElement.lang = UI_LANG;
+    const enBtn = document.getElementById('ui-lang-en');
+    const ukBtn = document.getElementById('ui-lang-uk');
+    if (enBtn) enBtn.classList.toggle('active', UI_LANG === 'en');
+    if (ukBtn) ukBtn.classList.toggle('active', UI_LANG === 'uk');
+
+    const skipTags = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CANVAS', 'SVG']);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p || skipTags.has(p.tagName) || p.closest('.lang-switch')) return NodeFilter.FILTER_REJECT;
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+    for (const node of textNodes) {
+      let orig = _origTextMap.get(node);
+      if (orig === undefined) {
+        orig = node.nodeValue;
+        _origTextMap.set(node, orig);
+      } else if (UI_LANG === 'en' && /[\u0400-\u04FF]/.test(node.nodeValue) && node.nodeValue !== orig) {
+        // Dynamic JS re-wrote this text node in UK; refresh stored original
+        orig = node.nodeValue;
+        _origTextMap.set(node, orig);
+      }
+      const nextVal = UI_LANG === 'en' ? translateUiText(orig) : orig;
+      if (node.nodeValue !== nextVal) node.nodeValue = nextVal;
+    }
+
+    const attrTargets = root.querySelectorAll ? root.querySelectorAll('[placeholder], [title], [aria-label]') : [];
+    for (const el of attrTargets) {
+      if (el.closest('.lang-switch')) continue;
+      let stored = _origAttrMap.get(el);
+      if (!stored) { stored = {}; _origAttrMap.set(el, stored); }
+      for (const attr of ['placeholder', 'title', 'aria-label']) {
+        if (!el.hasAttribute(attr)) continue;
+        const cur = el.getAttribute(attr);
+        if (stored[attr] === undefined || (UI_LANG === 'en' && /[\u0400-\u04FF]/.test(cur) && cur !== stored[attr])) {
+          stored[attr] = cur;
+        }
+        const nextAttr = UI_LANG === 'en' ? translateUiText(stored[attr]) : stored[attr];
+        if (cur !== nextAttr) el.setAttribute(attr, nextAttr);
+      }
+    }
+  } finally {
+    _translatingDom = false;
+  }
+}
+
+function setUiLang(lang) {
+  UI_LANG = (lang === 'uk') ? 'uk' : 'en';
+  try { localStorage.setItem('feria_ui_lang', UI_LANG); } catch (_) {}
+  renderGuideUI();
+  if (document.getElementById('guide-modal')?.classList.contains('open')) openGuideModal();
+  applyUiLangToDom(document.body);
+  if (typeof DATA !== 'undefined' && DATA && DATA.world_name) {
+    document.title = UI_LANG === 'en'
+      ? `${DATA.world_name} — World Economy & D&D Simulator`
+      : `${DATA.world_name} — Симуляція економіки та подій`;
+  } else {
+    document.title = UI_LANG === 'en'
+      ? 'Feria-Sim — World Economy & D&D Simulator'
+      : 'Ферія — Симуляція економіки та подій';
+  }
+  if (typeof drawMap === 'function') drawMap();
+}
+
+const _uiLangObserver = new MutationObserver((mutations) => {
+  if (_translatingDom || UI_LANG !== 'en') return;
+  for (const m of mutations) {
+    if (m.type === 'childList' && m.addedNodes.length) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType === 1 && !n.closest('.lang-switch')) applyUiLangToDom(n);
+      }
+    }
+  }
+});
+_uiLangObserver.observe(document.body, { childList: true, subtree: true });
+
 renderGuideUI();
+applyUiLangToDom(document.body);
 initMapEvents();
 refresh();
 </script>
