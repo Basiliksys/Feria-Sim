@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Генерація карти, рельєфу й держав зі скріншота або зображення карти.
+"""Map, relief, and state generation from a map screenshot or image.
 
-Використовує OpenCV + NumPy + Pillow для сегментації океану, суходолу, озер,
-річок та кольорових територій держав, а також Tesseract OCR (`ukr+eng`) для
-автоматичного зчитування назв країн і міст із подальшою перевіркою перед
-створенням світу.
+Uses OpenCV + NumPy + Pillow to segment oceans, land, lakes, rivers, and
+colored state territories, as well as Tesseract OCR (`ukr+eng`) to
+automatically read country and city names for review before world creation.
 """
 import collections
 import copy
@@ -33,10 +32,10 @@ DEFAULT_TESSDATA_DIR = os.path.join(
 TESSDATA_UKR_URL = "https://github.com/tesseract-ocr/tessdata_fast/raw/main/ukr.traineddata"
 
 TESSERACT_INSTALL_HINT = (
-    "Tesseract OCR не знайдено у системі. Натисніть «⚙ Авто-налаштування OCR» у конструкторі, "
-    "або запустіть у терміналі:\n"
+    "Tesseract OCR was not found on the system. Click «⚙ Auto-setup OCR» in the builder, "
+    "or run in the terminal:\n"
     "  python -m feria_sim setup\n"
-    "Або вкажіть шлях до tesseract.exe у змінній середовища TESSERACT_CMD."
+    "Or specify the path to tesseract.exe in the TESSERACT_CMD environment variable."
 )
 
 
@@ -53,7 +52,7 @@ def _find_winget():
 
 
 def _copy_base_traineddata(sys_td, loc_td):
-    """Копіює eng/osd/ukr traineddata із системної папки в локальну користувацьку без прав адміна."""
+    """Copy eng/osd/ukr traineddata from the system folder to the local user folder without admin rights."""
     if not sys_td or not loc_td or not os.path.isdir(sys_td):
         return
     try:
@@ -71,7 +70,7 @@ def _copy_base_traineddata(sys_td, loc_td):
 
 
 def resolve_tessdata_dir(cmd=None, local_dir=None):
-    """Обирає tessdata з підтримкою користувацької папки (ukr.traineddata без прав адміністратора)."""
+    """Select tessdata with user-folder support (ukr.traineddata without administrator rights)."""
     cmd = cmd or find_tesseract()
     sys_td = os.path.join(os.path.dirname(cmd), "tessdata") if cmd else ""
     if sys_td and os.path.isfile(os.path.join(sys_td, "ukr.traineddata")) and os.path.isfile(os.path.join(sys_td, "eng.traineddata")):
@@ -88,7 +87,7 @@ def resolve_tessdata_dir(cmd=None, local_dir=None):
 
 
 def list_tesseract_langs(cmd=None, tessdata_dir=None):
-    """Повертає відсортований список доступних мовних пакетів Tesseract."""
+    """Return a sorted list of available Tesseract language packs."""
     cmd = cmd or find_tesseract()
     td_dir = tessdata_dir or resolve_tessdata_dir(cmd)
     langs = set()
@@ -117,7 +116,7 @@ def list_tesseract_langs(cmd=None, tessdata_dir=None):
 
 
 def ocr_status(local_dir=None):
-    """Повертає діагностику стану Tesseract OCR і мовних пакетів ukr/eng."""
+    """Return diagnostics for Tesseract OCR status and ukr/eng language packs."""
     cmd = find_tesseract()
     if not cmd:
         loc_td = local_dir or DEFAULT_TESSDATA_DIR
@@ -142,7 +141,7 @@ def ocr_status(local_dir=None):
 
 
 def setup_ocr_environment(install_tesseract=True, download_ukr=True, local_dir=None):
-    """Автоматично налаштовує Tesseract OCR і завантажує ukr.traineddata без прав адміністратора."""
+    """Automatically configure Tesseract OCR and download ukr.traineddata without administrator rights."""
     cmd = find_tesseract()
     if not cmd and install_tesseract and os.name == "nt":
         winget = _find_winget()
@@ -184,7 +183,7 @@ def setup_ocr_environment(install_tesseract=True, download_ukr=True, local_dir=N
             with urllib.request.urlopen(TESSDATA_UKR_URL, timeout=30) as resp:
                 data = resp.read()
             if not data or len(data) < 10000:
-                raise ValueError("Отримано неповний файл ukr.traineddata")
+                raise ValueError("Received incomplete ukr.traineddata file")
             with open(tmp_path, "wb") as f:
                 f.write(data)
             os.replace(tmp_path, ukr_loc)
@@ -197,21 +196,21 @@ def setup_ocr_environment(install_tesseract=True, download_ukr=True, local_dir=N
             st = ocr_status(loc_td)
             return dict(
                 ok=False,
-                error=f"Tesseract знайдено, але не вдалося завантажити ukr.traineddata: {ex}",
+                error=f"Tesseract found, but failed to download ukr.traineddata: {ex}",
                 status=st,
             )
 
     st = ocr_status(loc_td)
-    langs_str = ", ".join(st["langs"]) or "немає"
+    langs_str = ", ".join(st["langs"]) or "none"
     return dict(
         ok=True,
-        message=f"OCR готовий ({st['path']}). Мови: {langs_str}. Каталог: {st['tessdata_dir']}",
+        message=f"OCR ready ({st['path']}). Languages: {langs_str}. Directory: {st['tessdata_dir']}",
         status=st,
     )
 
 
 def find_tesseract():
-    """Повертає шлях до виконуваного файлу tesseract або None."""
+    """Return path to the tesseract executable or None."""
     cands = []
     env_cmd = os.environ.get("TESSERACT_CMD", "").strip()
     if env_cmd:
@@ -233,7 +232,7 @@ def find_tesseract():
 
 
 def require_tesseract():
-    """Повертає шлях до tesseract або кидає ValueError з інструкцією встановлення."""
+    """Return path to tesseract or raise ValueError with installation instructions."""
     cmd = find_tesseract()
     if not cmd:
         raise ValueError(TESSERACT_INSTALL_HINT)
@@ -247,19 +246,19 @@ def _import_cv_stack():
         from PIL import Image
     except ImportError as ex:
         raise ValueError(
-            f"Для обробки скрінів потрібні бібліотеки Pillow, numpy та opencv-python: {ex}"
+            f"Pillow, numpy, and opencv-python are required for screenshot processing: {ex}"
         ) from ex
     return cv2, np, Image
 
 
 def _clean_ocr_text(text):
-    s = re.sub(r"[^0-9A-Za-zА-Яа-яІіЇїЄєҐґ'\-\s]", " ", str(text or ""))
+    s = re.sub(r"[^0-9A-Za-z\u0400-\u04FF'\-\s]", " ", str(text or ""))
     s = re.sub(r"\s+", " ", s).strip(" -'")
     return s
 
 
 def run_tesseract_tsv(img_rgb, lang="ukr+eng"):
-    """Запускає Tesseract OCR у режимі TSV та повертає згруповані рядки-написи."""
+    """Run Tesseract OCR in TSV mode and return grouped label lines."""
     cmd = require_tesseract()
     cv2, np, _ = _import_cv_stack()
 
@@ -362,13 +361,13 @@ def _contour_to_poly(cnt, sx, sy, eps_frac=0.0045):
 
 
 def _segment_ocean_and_land(img_rgb):
-    """Відокремлює воду/океан від суходолу за краями зображення та кольором води у HSV/LAB."""
+    """Separate water/ocean from land using image borders and water color in HSV/LAB."""
     cv2, np, _ = _import_cv_stack()
     h, w = img_rgb.shape[:2]
     lab = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
     hsv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)
 
-    # Пікселі рамки зображення зазвичай показують колір океану
+    # Image border pixels usually show the ocean color
     strip = max(2, min(h, w) // 40)
     border_pts = np.concatenate([
         lab[:strip, :, :].reshape(-1, 3),
@@ -377,7 +376,7 @@ def _segment_ocean_and_land(img_rgb):
         lab[:, -strip:, :].reshape(-1, 3),
     ], axis=0)
 
-    # Фільтруємо пікселі країв у синьо-блакитному або темно-сірому діапазоні води
+    # Filter border pixels in the blue-cyan or dark-gray water range
     border_hsv = np.concatenate([
         hsv[:strip, :, :].reshape(-1, 3),
         hsv[-strip:, :, :].reshape(-1, 3),
@@ -392,12 +391,12 @@ def _segment_ocean_and_land(img_rgb):
 
     dist_ocean = np.linalg.norm(lab - ocean_lab.reshape(1, 1, 3), axis=2)
     hsv_water = (hsv[:, :, 0] >= 96) & (hsv[:, :, 0] <= 130) & (hsv[:, :, 1] >= 35) & (hsv[:, :, 2] >= 35)
-    # Додатково: темно-синій / морський океан на темній темі (Fantasy Map Simulator)
+    # Additionally: dark blue / navy ocean on dark theme (Fantasy Map Simulator)
     dark_sea = (hsv[:, :, 0] >= 96) & (hsv[:, :, 0] <= 132) & (hsv[:, :, 1] >= 25) & (hsv[:, :, 2] <= 110)
 
     water_mask = ((dist_ocean <= 22.0) | hsv_water | dark_sea).astype(np.uint8) * 255
 
-    # Якщо рамка не водна (наприклад, карта обрізана всередині материка) — покладаємося лише на HSV-воду
+    # If the border is not water (e.g., map is cropped inside a continent) — rely only on HSV water
     if np.mean(water_mask > 0) > 0.96:
         water_mask = (hsv_water | dark_sea).astype(np.uint8) * 255
 
@@ -410,7 +409,7 @@ def _segment_ocean_and_land(img_rgb):
 
 
 def _extract_relief(land_mask, sx, sy):
-    """Витягує контури суходолу, озер та річок із бінарної маски суходолу."""
+    """Extract land, lake, and river contours from the binary land mask."""
     cv2, np, _ = _import_cv_stack()
     h, w = land_mask.shape[:2]
     total_area = float(h * w)
@@ -437,7 +436,7 @@ def _extract_relief(land_mask, sx, sy):
             rw, rh = max(rect[1][0], 1.0), max(rect[1][1], 1.0)
             aspect = max(rw, rh) / min(rw, rh)
             if aspect >= 4.2 and area < total_area * 0.008:
-                # Витягнуте водне русло -> річка (ламана вздовж центральної осі)
+                # Elongated water channel -> river (polyline along the central axis)
                 poly = _contour_to_poly(cnt, sx, sy, eps_frac=0.01)
                 if len(poly) >= 2:
                     half = max(2, len(poly) // 2 + 1)
@@ -456,11 +455,11 @@ def _rgb_to_hex(rgb):
 
 
 def _extract_state_regions(img_rgb, land_mask, lab, max_states, sx, sy, seed=42):
-    """Кластеризує кольорові області на суходолі й повертає знайдені держави з полігонами."""
+    """Cluster colored regions on land and return detected states with polygons."""
     cv2, np, _ = _import_cv_stack()
     h, w = img_rgb.shape[:2]
 
-    # Зменшуємо для стабільного та швидкого kmeans
+    # Downscale for stable and fast kmeans
     work_scale = min(1.0, 900.0 / max(w, 1))
     ww = max(64, int(round(w * work_scale)))
     wh = max(64, int(round(h * work_scale)))
@@ -469,7 +468,7 @@ def _extract_state_regions(img_rgb, land_mask, lab, max_states, sx, sy, seed=42)
     small_lab = cv2.cvtColor(small_rgb, cv2.COLOR_RGB2LAB)
     small_land = cv2.resize(land_mask, (ww, wh), interpolation=cv2.INTER_NEAREST)
 
-    # Виключаємо дуже темні контури меж/тексту (L < 45) та яскраві білі написи без кольору
+    # Exclude very dark border/text contours (L < 45) and bright white uncolored labels
     l_ch = small_lab[:, :, 0]
     a_ch = small_lab[:, :, 1].astype(np.float32) - 128.0
     b_ch = small_lab[:, :, 2].astype(np.float32) - 128.0
@@ -493,10 +492,10 @@ def _extract_state_regions(img_rgb, land_mask, lab, max_states, sx, sy, seed=42)
     label_img = np.full((wh, ww), -1, dtype=np.int32)
     label_img[fill_mask] = labels_1d.reshape(-1)
 
-    # Прив'язуємо лінії меж і текст усередині суходолу до найближчого кольорового кластера
+    # Snap border lines and text inside land to the nearest color cluster
     gap_mask = (small_land > 0) & (label_img < 0)
     if np.any(gap_mask):
-        # 2 ітерації морфологічного заповнення за вікном 5x5
+        # 2 iterations of morphological fill with a 5x5 kernel
         for _ in range(3):
             filled = label_img.copy()
             for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-2, 0), (2, 0), (0, -2), (0, 2)):
@@ -555,7 +554,7 @@ def _extract_state_regions(img_rgb, land_mask, lab, max_states, sx, sy, seed=42)
 
 
 def _detect_city_dots(img_rgb, land_mask, sx, sy):
-    """Знаходить дрібні контрастні точки-маркери міст на суходолі."""
+    """Find small high-contrast city marker dots on land."""
     cv2, np, _ = _import_cv_stack()
     gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
@@ -573,7 +572,7 @@ def _detect_city_dots(img_rgb, land_mask, sx, sy):
 
 
 def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=""):
-    """Аналізує скрін карти світу та формує чернетку `draft` для перевірки перед створенням."""
+    """Analyze a world map screenshot and build a draft for user review before creation."""
     p = params if isinstance(params, dict) else {}
     cv2, np, Image = _import_cv_stack()
     require_tesseract()
@@ -581,11 +580,11 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
     try:
         pil_img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     except Exception as ex:
-        raise ValueError(f"Не вдалося прочитати зображення: {ex}") from ex
+        raise ValueError(f"Failed to read image: {ex}") from ex
 
     orig_w, orig_h = pil_img.size
     if orig_w < 64 or orig_h < 64:
-        raise ValueError("Зображення занадто мале (мінімум 64×64 пікселів)")
+        raise ValueError("Image is too small (minimum 64x64 pixels)")
 
     target_w = 1652
     target_h = max(600, min(2200, int(round(target_w * orig_h / orig_w))))
@@ -593,7 +592,7 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
     sy = target_h / float(orig_h)
     seed = MB._safe_int(p.get("seed"), 42, -999999, 999999)
     max_states = MB._safe_int(p.get("max_states") or p.get("states_count"), 12, 2, 24)
-    world_name = str(p.get("world_name") or p.get("name") or os.path.splitext(os.path.basename(filename))[0] or "Новий Світ").strip()
+    world_name = str(p.get("world_name") or p.get("name") or os.path.splitext(os.path.basename(filename))[0] or "New World").strip()
     year = MB._safe_int(p.get("year"), 1000, -50000, 50000)
     era = str(p.get("era") or LD.ERA_SHORT).strip() or LD.ERA_SHORT
 
@@ -602,7 +601,7 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
     land_polys, lake_polys, river_lines = _extract_relief(land_mask, sx, sy)
     regions = _extract_state_regions(img_rgb, land_mask, lab, max_states=max_states, sx=sx, sy=sy, seed=seed)
 
-    # Якщо кластеризація не знайшла окремих держав — створюємо 1 стартову державу з контуру суходолу
+    # If clustering finds no separate states, create 1 starter state from the land contour
     if not regions and land_polys:
         lp0 = land_polys[0]
         cx = round(sum(pt[0] for pt in lp0) / len(lp0), 1)
@@ -612,9 +611,9 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
             cx=cx, cy=cy, coast=True, polygon=lp0,
         )]
     elif not regions:
-        raise ValueError("На зображенні не вдалося виявити суходіл або кольорові території держав")
+        raise ValueError("Could not detect land or colored state territories in the image")
 
-    # Запуск Tesseract OCR
+    # Run Tesseract OCR
     ocr_raw = run_tesseract_tsv(img_rgb, lang="ukr+eng")
     ocr_items = [
         dict(
@@ -629,7 +628,7 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
     heights = sorted(it["h"] for it in ocr_items)
     med_h = heights[len(heights) // 2] if heights else 14.0
 
-    # Прив'язка кожного OCR-напису до полігона держави
+    # Bind each OCR label to a state polygon
     labels_by_state = collections.defaultdict(list)
     for it in ocr_items:
         owner = None
@@ -650,7 +649,7 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
     for reg in regions:
         sid = reg["id"]
         cands = labels_by_state.get(sid, [])
-        # Великі або найближчі до центру території написи — кандидати на назву держави
+        # Large or center-most labels are candidates for the state name
         state_label = None
         if cands:
             cands_sorted = sorted(
@@ -667,9 +666,9 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
             ocr_matched = True
             city_cands = [x for x in cands if x is not state_label]
         else:
-            raw_name = f"Земля {MB._random_city_name(rng)}"
+            raw_name = f"Land of {MB._random_city_name(rng)}"
             while raw_name in used_state_names:
-                raw_name = f"Земля {MB._random_city_name(rng)}"
+                raw_name = f"Land of {MB._random_city_name(rng)}"
             ocr_matched = False
             city_cands = list(cands)
 
@@ -696,10 +695,10 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
             polygon=reg["polygon"],
         ))
 
-        # Міста: спершу з OCR-написів усередині держави
+        # Cities: start from OCR labels inside the state
         state_burgs = []
         for c_it in city_cands[:12]:
-            # Перевіряємо близькість до краю суходолу (порт)
+            # Check proximity to coastline (port)
             edge_d = MB._dist_to_poly_edge(c_it["x"], c_it["y"], reg["polygon"])
             is_port = bool(reg["coast"] and edge_d <= 24.0)
             state_burgs.append(dict(
@@ -714,7 +713,7 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
                 ocr_matched=True,
             ))
 
-        # Столиця держави: перше OCR-місто або центр території
+        # State capital: first OCR city or territory center
         if state_burgs:
             state_burgs[0]["capital"] = True
             state_burgs[0]["pop"] = round(max(state_burgs[0]["pop"], 22.0), 1)
@@ -732,7 +731,7 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
                 ocr_matched=False,
             ))
 
-        # Автоматичні додаткові міста пропорційно площі (використовуємо знайдені крапки або внутрішні точки)
+        # Auto-generated additional cities proportional to area (using detected dots or interior points)
         target_burgs = max(1, min(6, int(round(max(reg["area_pct"], 2.0) / 5.0))))
         poly_pts = reg["polygon"]
         xs = [pt[0] for pt in poly_pts]
@@ -799,11 +798,11 @@ def analyze_map_image(image_bytes, filename="map.png", params=None, bg_filename=
 
 
 def finalize_image_world(draft, maps_dir=None):
-    """Перетворює перевірену чернетку зі скріна на повноцінний відкалібрований світ."""
+    """Convert a reviewed screenshot draft into a full calibrated world."""
     if not isinstance(draft, dict):
-        raise ValueError("Чернетка карти має бути JSON-об'єктом")
+        raise ValueError("Map draft must be a JSON object")
 
-    world_name = str(draft.get("world_name") or "Світ зі скріна").strip() or "Світ зі скріна"
+    world_name = str(draft.get("world_name") or "Screenshot World").strip() or "Screenshot World"
     width = MB._safe_int(draft.get("width"), 1652, 400, 4000)
     height = MB._safe_int(draft.get("height"), 924, 300, 3000)
     seed = MB._safe_int(draft.get("seed"), 42, -999999, 999999)
@@ -813,9 +812,9 @@ def finalize_image_world(draft, maps_dir=None):
 
     raw_states = [s for s in (draft.get("states") or []) if isinstance(s, dict)]
     if not raw_states:
-        raise ValueError("У чернетці має бути хоча б одна держава")
+        raise ValueError("Draft must contain at least one state")
 
-    # Обробка merge_into (об'єднання уламків країн)
+    # Handle merge_into (merging fragmented state polygons)
     merge_map = {}
     by_id = {MB._safe_int(s.get("id"), -1): s for s in raw_states}
     for sid, s in by_id.items():
@@ -833,7 +832,7 @@ def finalize_image_world(draft, maps_dir=None):
 
     kept_states = [s for sid, s in by_id.items() if sid > 0 and sid not in merge_map]
     if not kept_states:
-        raise ValueError("Після об'єднання не залишилося жодної активної держави")
+        raise ValueError("No active states remained after merging")
 
     sid_remap = {}
     state_polys = collections.defaultdict(list)
@@ -845,8 +844,8 @@ def finalize_image_world(draft, maps_dir=None):
     for new_sid, st in enumerate(kept_states, 1):
         old_sid = MB._safe_int(st.get("id"), new_sid)
         sid_remap[old_sid] = new_sid
-        uk_name = str(st.get("uk") or st.get("name") or f"Держава #{new_sid}").strip()
-        gov_text = str(st.get("gov_text") or "Королівство").strip()
+        uk_name = str(st.get("uk") or st.get("name") or f"State #{new_sid}").strip()
+        gov_text = str(st.get("gov_text") or "Kingdom").strip()
         color = str(st.get("color") or MB.STATE_COLORS[(new_sid - 1) % len(MB.STATE_COLORS)]).strip()
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
             color = MB.STATE_COLORS[(new_sid - 1) % len(MB.STATE_COLORS)]
@@ -874,7 +873,7 @@ def finalize_image_world(draft, maps_dir=None):
             if poly:
                 state_polys[str(new_sid)].append(poly)
 
-    # Міста та провінції
+    # Cities and provinces
     raw_burgs = [b for b in (draft.get("burgs") or []) if isinstance(b, dict)]
     burgs_fmg = [{}]
     provs_fmg = [0]
@@ -927,13 +926,13 @@ def finalize_image_world(draft, maps_dir=None):
         states_fmg[new_sid]["capital"] = cap_bid or prov_burgs[0]
         cap_name = burg_uk_map.get(states_fmg[new_sid]["capital"], states_fmg[new_sid]["name"])
         provs_fmg.append({
-            "i": pid, "name": f"Столична земля {cap_name}", "fullName": f"Провінція {cap_name}",
-            "form": "Столичний округ", "state": new_sid,
+            "i": pid, "name": f"Capital Lands of {cap_name}", "fullName": f"Province of {cap_name}",
+            "form": "Capital District", "state": new_sid,
             "center": states_fmg[new_sid]["capital"], "burg": states_fmg[new_sid]["capital"],
             "color": st_color, "burgs": prov_burgs,
         })
 
-    # Синтетичні клітинки для біомів по широті (як у процедурних картах)
+    # Synthetic cells for latitude-based biomes (as in procedural maps)
     c_biome, c_state, c_culture, c_burg, c_prov = [], [], [], [], []
     lat_n, lat_s = 55.0, -25.0
     for b in burgs_fmg[1:]:
@@ -971,7 +970,7 @@ def finalize_image_world(draft, maps_dir=None):
         },
         "mapCoordinates": {"latN": lat_n, "latS": lat_s},
         "pack": {
-            "features": [{"i": 0}, {"i": 1, "land": True, "type": "continent", "name": "Материк"}],
+            "features": [{"i": 0}, {"i": 1, "land": True, "type": "continent", "name": "Continent"}],
             "cultures": cultures,
             "states": states_fmg,
             "burgs": burgs_fmg,

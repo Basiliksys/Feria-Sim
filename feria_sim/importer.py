@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Універсальний імпортер .map та .json файлів з Azgaar Fantasy Map Generator.
+"""Universal importer for Azgaar Fantasy Map Generator .map and .json files.
 
-Підтримує:
-- Сучасний .map формат з економічним шаром (1.153.x, зокрема Ферія);
-- Стандартний .map з https://azgaar.github.io/Fantasy-Map-Generator/ (різних версій, у т.ч. gzip або без економіки);
-- Експорт Save -> JSON із FMG.
+Supports:
+- Modern .map format with economy layer (1.153.x, including Feria);
+- Standard .map from https://azgaar.github.io/Fantasy-Map-Generator/ (various versions, including gzip or without economy);
+- Save -> JSON export from FMG.
 
-Якщо в карті відсутні товари/ринки/торгівля, автоматично синтезує їх на основі
-`goods_default.json`, біомів, міст, портів та координат.
+If goods/markets/trade are missing from the map, they are automatically synthesized
+from `goods_default.json`, biomes, cities, ports, and coordinates.
 """
 import collections
 import gzip
@@ -20,10 +20,10 @@ import re
 
 from . import _accel as AC, geography as GT, lore_data as LD, routes as RT
 
-BULK_RATE = 100.0   # од. сировини на 1000 селян/міс при biomeOutput = 1
-POINT_RATE = 18.0   # од. на 1000 селян/міс для «точкових» ресурсів клітинки
+BULK_RATE = 100.0   # raw resource units per 1000 peasants/month at biomeOutput = 1
+POINT_RATE = 18.0   # units per 1000 peasants/month for point cell deposits
 
-# Межі для недовірених .map-файлів: захист від decompression bomb та надто великих файлів.
+# Limits for untrusted .map files: protection against decompression bombs and oversized files.
 MAX_MAP_RAW_BYTES = 64 * 1024 * 1024
 MAX_MAP_TEXT_BYTES = 64 * 1024 * 1024
 MAX_MAP_DIMENSION = 16384
@@ -31,7 +31,7 @@ _GZIP_CHUNK = 1 << 20
 
 
 def _num(value, default=0.0, lo=None, hi=None):
-    """Скінченне число з фолбеком іoptional range-клампом (імпортний кордон)."""
+    """Finite number with fallback and optional range clamp (import boundary)."""
     try:
         v = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -55,7 +55,7 @@ def _optional_int(value, lo=None, hi=None):
 
 
 def _sanitize_numbers(obj):
-    """Рекурсивно замінює NaN/inf на 0 (останній рубіж перед світом)."""
+    """Recursively replace NaN/inf with 0 (last boundary before the world state)."""
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else 0.0
     if isinstance(obj, dict):
@@ -87,7 +87,7 @@ def _normalize_units(units):
         "scale": _num(d.get("scale"), 3.0, 1e-6, 1000.0),
     }}
 
-# Попит, якого може не бути у .map (злитки, ремесло, гроші) — інакше їх ціна «провалюється».
+# Demand that may be absent in .map (ingots, crafts, currency) — otherwise their prices collapse.
 EXTRA_COVERAGE = {
     LD.GOOD_IDS["iron"]: {"military": 0.15},
     LD.GOOD_IDS["copper"]: {"utilities": 0.15},
@@ -183,16 +183,16 @@ def _load_default_goods():
 
 
 def read_map_text(path):
-    """Читає .map з жорсткими лімітами на сирий і розпакований розмір."""
+    """Read a .map file with strict limits on raw and decompressed size."""
     with open(path, "rb") as f:
         raw = f.read(MAX_MAP_RAW_BYTES + 1)
     if len(raw) > MAX_MAP_RAW_BYTES:
         raise ValueError(
-            f"Файл карти занадто великий (>{MAX_MAP_RAW_BYTES} байтів): {path}"
+            f"Map file is too large (>{MAX_MAP_RAW_BYTES} bytes): {path}"
         )
     if raw[:2] == b"\x1f\x8b":
-        # Потокове розпакування: зупиняємося одразу після перевищення ліміту,
-        # щоб decompression bomb не з'їла всю пам'ять.
+        # Streaming decompression: abort immediately upon exceeding limit
+        # so a decompression bomb cannot exhaust memory.
         dec = gzip.GzipFile(fileobj=io.BytesIO(raw))
         parts, total = [], 0
         try:
@@ -203,7 +203,7 @@ def read_map_text(path):
                 total += len(chunk)
                 if total > MAX_MAP_TEXT_BYTES:
                     raise ValueError(
-                        f"Розпакована карта занадто велика (>{MAX_MAP_TEXT_BYTES} байтів): {path}"
+                        f"Decompressed map is too large (>{MAX_MAP_TEXT_BYTES} bytes): {path}"
                     )
                 parts.append(chunk)
         finally:
@@ -211,7 +211,7 @@ def read_map_text(path):
         raw = b"".join(parts)
     if len(raw) > MAX_MAP_TEXT_BYTES:
         raise ValueError(
-            f"Карта занадто велика (>{MAX_MAP_TEXT_BYTES} байтів): {path}"
+            f"Map is too large (>{MAX_MAP_TEXT_BYTES} bytes): {path}"
         )
     return raw.decode("utf-8", errors="replace")
 
@@ -295,7 +295,7 @@ def _parse_multiline_map(text, source_name):
     lines = [l.rstrip("\r") for l in text.split("\n")]
     head, width, height, geo, units, world_name, map_year, biomes = _parse_settings(lines, source_name)
 
-    # Пошук gridGeneral (початок секцій даних після SVG)
+    # Locate gridGeneral (start of data sections after SVG)
     grid_idx = None
     for i in range(2, len(lines)):
         s = lines[i].lstrip()
@@ -303,9 +303,9 @@ def _parse_multiline_map(text, source_name):
             grid_idx = i
             break
     if grid_idx is None:
-        raise ValueError("Не знайдено секцію gridGeneral у .map файлі (некоректний або непідтримуваний формат Azgaar).")
+        raise ValueError("gridGeneral section not found in .map file (invalid or unsupported Azgaar format).")
 
-    # Пошук features (список з dict {type, cells}), cultures, states, burgs
+    # Locate features (list of {type, cells} dicts), cultures, states, burgs
     features = cultures = states_raw = burgs_raw = None
     burgs_idx = None
     for i in range(grid_idx + 1, min(len(lines), grid_idx + 25)):
@@ -327,11 +327,11 @@ def _parse_multiline_map(text, source_name):
             break
 
     if states_raw is None or burgs_raw is None or burgs_idx is None:
-        raise ValueError("У файлі карти відсутні обов'язкові секції (states / burgs).")
+        raise ValueError("Required sections (states / burgs) are missing from the map file.")
     features = features or []
     cultures = cultures or [{"i": 0, "name": "Wildlands", "type": "Generic"}]
 
-    # Збираємо клітинкові масиви pack.cells (між burgs_idx і religions JSON)
+    # Collect pack.cells arrays (between burgs_idx and religions JSON)
     rel_idx = None
     cell_raw_lines = []
     for i in range(burgs_idx + 1, min(len(lines), burgs_idx + 30)):
@@ -354,7 +354,7 @@ def _parse_multiline_map(text, source_name):
     c_rel = _cell_arr(10, ncells)
     c_prov = _cell_arr(11, ncells)
 
-    # Скануємо решту JSON/CSV секцій після pack.cells
+    # Scan remaining JSON/CSV sections after pack.cells
     religions = provinces_raw = markers_raw = campaigns_raw = routes_raw = None
     goods_raw = markets_raw = trade_raw = None
     goods_idx = trade_idx = None
@@ -448,13 +448,13 @@ def _parse_fmg_json(data, source_name):
 
 
 def _synthesize_economy(burgs, states, biomes, cultures, c_biome, c_state, width, height, geo, seed_str):
-    """Створює ринки, родовища клітинок, ремесла й торгові маршрути для ванільних карт FMG без економіки."""
+    """Create markets, cell deposits, crafts, and trade routes for vanilla FMG maps without economy."""
     goods_raw = _load_default_goods()
     rng = random.Random(str(seed_str))
     habit = {bi["i"]: bi["habitability"] for bi in biomes}
     n_cells = len(c_biome)
 
-    # 1. Точкові родовища на клітинках (c_goods)
+    # 1. Point deposits on cells (c_goods)
     point_goods = [g["i"] for g in goods_raw if g.get("chance", 0) > 0 and not g.get("biomeOutput")]
     weights = [g["chance"] for g in goods_raw if g.get("chance", 0) > 0 and not g.get("biomeOutput")]
     if not point_goods:
@@ -469,7 +469,7 @@ def _synthesize_economy(burgs, states, biomes, cultures, c_biome, c_state, width
         if s and habit.get(b, 0) > 0 and rng.random() < 0.065:
             c_goods[c] = rng.choices(point_goods, weights=weights, k=1)[0]
 
-    # 2. Вибір центрів ринків (усі столиці + великі віддалені міста)
+    # 2. Select market hubs (all capitals + large distant cities)
     min_sep = math.hypot(width, height) * 0.075
     centers = []
     chosen = set()
@@ -498,7 +498,7 @@ def _synthesize_economy(burgs, states, biomes, cultures, c_biome, c_state, width
             "goods": {str(g["i"]): {"stock": 0.0, "price": float(g["value"])} for g in goods_raw},
         })
 
-    # Прив'язуємо міста до найближчого ринку своєї держави або світу
+    # Bind cities to the nearest market in their state or the world
     by_state_mk = collections.defaultdict(list)
     for m in markets_raw:
         cb = burgs[m["centerBurgId"]]
@@ -510,11 +510,11 @@ def _synthesize_economy(burgs, states, biomes, cultures, c_biome, c_state, width
         best_mid = min(pool, key=lambda pair: _dist((b["x"], b["y"]), (pair[1]["x"], pair[1]["y"])))[0]
         b["market"] = best_mid
 
-    # Для клітинок c_market визначимо пізніше по state (у import_map pick_burgs вже бере за державою!)
+    # For cells, c_market is resolved later by state (import_map pick_burgs already picks by state)
     state_main_mk = {s: pairs[0][0] for s, pairs in by_state_mk.items()}
     c_market = [state_main_mk.get(c_state[c], markets_raw[0]["i"] if markets_raw else 1) for c in range(n_cells)]
 
-    # 3. Базові рецепти ремесел у містах (з goods_default.json)
+    # 3. Base craft recipes in cities (from goods_default.json)
     crafted = [g for g in goods_raw if g.get("recipes")]
     for b in burgs.values():
         if b["craft"]:
@@ -530,7 +530,7 @@ def _synthesize_economy(burgs, states, biomes, cultures, c_biome, c_state, width
             slots.append(dict(good=g["i"], recipe=rec, units=units))
         b["craft"] = slots
 
-    # 4. Торгові зв'язки між сусідніми ринками й портами
+    # 4. Trade links between neighboring markets and ports
     trade_raw = []
     ports = [m for m in markets_raw if burgs[m["centerBurgId"]]["port"]]
     for m in markets_raw:
@@ -574,7 +574,7 @@ def import_map(path):
 
     feat = {f["i"]: f for f in features if isinstance(f, dict) and f.get("i")}
 
-    # ---------------- держави
+    # ---------------- states
     states = {}
     source_states = states_raw if isinstance(states_raw, (list, tuple)) else []
     if len(source_states) > 1:
@@ -627,7 +627,7 @@ def import_map(path):
             campaigns=[c for c in campaigns] if isinstance(campaigns, (list, tuple)) else [], regiments=len(military),
         )
 
-    # ---------------- міста
+    # ---------------- cities
     burgs = {}
     if not isinstance(burgs_raw, (list, tuple)):
         burgs_raw = []
@@ -682,7 +682,7 @@ def import_map(path):
                     raw_slots[gid] += _num(p.get("units"), 0.0, 0.0, 1e9)
         burgs[bid]["raw_slots"] = dict(raw_slots)
 
-    # Нейтральні міста (state=0) або якщо в карті взагалі немає держав
+    # Neutral cities (state=0) or maps with no states at all
     for b in burgs.values():
         if b["state"] not in states:
             if b["state"] == 0 and 0 not in states:
@@ -696,7 +696,7 @@ def import_map(path):
             else:
                 b["state"] = 0
 
-    # Гарантія валідної столиці у кожної держави
+    # Guarantee a valid capital for every state
     by_st_b = collections.defaultdict(list)
     for b in burgs.values():
         by_st_b[b["state"]].append(b)
@@ -707,7 +707,7 @@ def import_map(path):
             else:
                 del states[sid]
 
-    # ---------------- економіка (рідна з .map або синтезована для ванільного Azgaar)
+    # ---------------- economy (native from .map or synthesized for vanilla Azgaar)
     has_native_econ = bool(parsed["goods_raw"] and parsed["markets_raw"] and parsed["c_goods"] and parsed["c_market"])
     if has_native_econ:
         goods_raw = parsed["goods_raw"]
@@ -799,7 +799,7 @@ def import_map(path):
             b["market"] = best[0]
         markets[b["market"]]["burgs"].append(b["id"])
 
-    # ---------------- сільське населення та сировина за клітинками
+    # ---------------- rural population and raw goods by cells
     habit = {bi["i"]: bi["habitability"] for bi in biomes}
     culture_type = {c["i"]: c.get("type", "Generic") for c in cultures
                     if isinstance(c, dict) and "i" in c}
@@ -850,7 +850,7 @@ def import_map(path):
                 for gid, u in out.items():
                     t["raw"][gid] = t["raw"].get(gid, 0.0) + u * share
 
-    # водні ресурси: риба/кити/перлини — у портах, на річках і озерах
+    # water resources: fish/whales/pearls — in ports, on rivers, and on lakes
     lat_n = _num(geo.get("latN"), 60.0, -90.0, 90.0)
     lat_s = _num(geo.get("latS"), -60.0, -90.0, 90.0)
     fish_id = LD.GOOD_IDS.get("fish")
@@ -868,7 +868,7 @@ def import_map(path):
                 b["raw"][pearls_id] = b["raw"].get(pearls_id, 0.0) + tot_k * 0.02
         elif b["kind"] in ("River", "Lake") and fish_id in goods:
             b["raw"][fish_id] = b["raw"].get(fish_id, 0.0) + tot_k * 0.8
-    # остаточне фільтрування: невідомий goodId не має потрапити у світ
+    # final filtering: no unknown goodId may enter the world
     for b in burgs.values():
         b["raw"] = {g: u for g, u in b["raw"].items() if g in goods}
         b["raw_slots"] = {g: u for g, u in b.get("raw_slots", {}).items() if g in goods}
@@ -883,7 +883,7 @@ def import_map(path):
         if b["rural"] <= 0:
             b["rural"] = b["pop"] * 2.0
 
-    # ---------------- торгові лінки між ринками (планарна географічна мережа + трасування доріг)
+    # ---------------- trade links between markets (planar geo network + road tracing)
     pair_units = collections.Counter()
     if not isinstance(trade_raw, (list, tuple)):
         trade_raw = []
@@ -904,7 +904,7 @@ def import_map(path):
         markets[e["a"]]["edges"].append(ei)
         markets[e["b"]]["edges"].append(ei)
 
-    # ---------------- провінції, прив'язка міст, культури, релігії
+    # ---------------- provinces, city bindings, cultures, religions
     provinces = {}
     source_provs = provinces_raw if isinstance(provinces_raw, (list, tuple)) else []
     if len(source_provs) > 1:
@@ -944,7 +944,7 @@ def import_map(path):
             continue
         st_provs = by_st_provs.get(sid, [])
         if not st_provs:
-            # Автоматичне створення провінцій для мікро-держав або карт без провінцій
+            # Auto-create provinces for micro-states or maps without provinces
             bl_sorted = sorted(bl_st, key=lambda x: (-int(bool(x["capital"])), -x["pop"]))
             if len(bl_sorted) <= 3:
                 centers = [bl_sorted[0]]
@@ -999,7 +999,7 @@ def import_map(path):
     for sid, st in states.items():
         st["religion"] = rel_cnt[sid].most_common(1)[0][0] if rel_cnt[sid] else 0
 
-    # ---------------- маркери
+    # ---------------- markers
     markers = []
     if burgs:
         bvals = list(burgs.values())
@@ -1018,7 +1018,7 @@ def import_map(path):
                                 note=_clean(str(m.get("note", ""))), x=mx, y=my,
                                 state=sid if sid in states else near["state"], burg=near["id"]))
 
-    # ---------------- війни з карти
+    # ---------------- wars from map
     wars_map = {}
     for sid, st in states.items():
         for c in st["campaigns"]:
@@ -1037,7 +1037,7 @@ def import_map(path):
     campaigns_zones = [dict(name=str(c.get("name", "")), type=str(c.get("type", "")))
                        for c in campaigns_raw if isinstance(c, dict)]
 
-    # ---------------- ландмаси столиць
+    # ---------------- capital landmasses
     for st in states.values():
         cb = burgs.get(st["capital"])
         st["landmass"] = feat.get(cb["feature"], {}).get("name") if cb else None
@@ -1060,13 +1060,13 @@ def import_map(path):
         cultures=culture_out, religions=religions_out, markers=markers,
         history_wars=history_wars, war_zones=campaigns_zones,
     )
-    # Географію рахуємо тут, поки є клітинки карти; у сейв піде лише агрегація.
+    # Compute geography here while map cells are available; only aggregate stats go into save.
     GT.build_geography(world, c_biome=c_biome, c_market=c_market, biomes=biomes, features=features)
     return _sanitize_numbers(world)
 
 
 def _write_json_safe(obj, path, *, compact=False):
-    """Атомарний JSON-запис: allow_nan=False і очищення tmp при будь-якій помиці."""
+    """Atomic JSON write: allow_nan=False and clean up tmp on any error."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".tmp"
     try:
@@ -1087,7 +1087,7 @@ def save_import(world, path):
 
 
 # ---------------------------------------------------------------------------
-# Векторна геометрія для інтерактивної карти (береги, держави, кордони, річки)
+# Vector geometry for the interactive map (coastlines, states, borders, rivers)
 # ---------------------------------------------------------------------------
 _RE_DEC = re.compile(r"(-?\d+\.\d)\d+")
 _RE_PATH = re.compile(r"<path\b([^>]*)/?>")
@@ -1138,7 +1138,7 @@ def _extract_outer_svg(text):
 
 
 def _extract_svg_groups_lxml(text, wanted_ids):
-    """Швидкий DOM-розбір SVG через lxml; повертає {gid: [elem_dict, ...]} або None."""
+    """Fast DOM parsing of SVG via lxml; returns {gid: [elem_dict, ...]} or None."""
     if not AC.HAS_LXML:
         return None
     svg_str = _extract_outer_svg(text)
@@ -1238,7 +1238,7 @@ def _geom_to_svg_path(geom, tol=0.4):
 
 
 def _build_province_bodies(world, states_paths, prov_borders):
-    """Відновлює точні полігони провінцій {pid_str: svg_path} через shapely."""
+    """Reconstruct exact province polygons {pid_str: svg_path} via shapely."""
     if not AC.HAS_SHAPELY or not states_paths or not world.get("provinces"):
         return {}
     Polygon = AC._Polygon
@@ -1406,7 +1406,7 @@ def _extract_feat_types(text):
 
 
 def extract_map_geometry(text_or_path, world):
-    """Витягує векторні SVG-контури (суша, озера, держави, провінції, кордони, річки) або будує фолбек по містах."""
+    """Extract vector SVG contours (land, lakes, states, provinces, borders, rivers) or build a city-based fallback."""
     if os.path.exists(text_or_path):
         text = read_map_text(text_or_path)
     else:
@@ -1542,7 +1542,7 @@ def extract_map_geometry(text_or_path, world):
                     if dm:
                         rivers.append(_round_svg_path(dm.group(1)))
 
-    # Фолбек для карт без SVG (JSON-експорт або синтетичні тести)
+    # Fallback for maps without SVG (JSON exports or synthetic tests)
     if not states_paths:
         by_state = collections.defaultdict(list)
         all_pts = []

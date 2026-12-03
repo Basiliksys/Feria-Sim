@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Конструктор карт та редактор власних даних світу Ферії.
+"""Map builder and custom world data editor for Feria.
 
-Дозволяє створювати нові карти з нуля (процедурні або чисте полотно),
-редагувати держави, міста, ринки, провінції, торгові шляхи, маркери,
-товари й рельєф (суходіл, озера, річки), а також імпортувати й експортувати
-портативні JSON-пакети власних світів.
+Supports creating new maps from scratch (procedural or blank canvas),
+editing states, cities, markets, provinces, trade routes, markers,
+goods, and terrain (land, lakes, rivers), as well as importing and exporting
+portable JSON world packages.
 """
 import collections
 import copy
@@ -42,14 +42,14 @@ STATE_COLORS = [
 ]
 
 GOV_FORMS = [
-    ("Kingdom", "Королівство"),
-    ("Republic", "Республіка"),
-    ("Empire", "Імперія"),
-    ("Principality", "Князівство"),
-    ("Duchy", "Герцогство"),
-    ("Grand Duchy", "Велике герцогство"),
-    ("Theocracy", "Теократія"),
-    ("Free City", "Вільне місто"),
+    ("Kingdom", "Kingdom"),
+    ("Republic", "Republic"),
+    ("Empire", "Empire"),
+    ("Principality", "Principality"),
+    ("Duchy", "Duchy"),
+    ("Grand Duchy", "Grand Duchy"),
+    ("Theocracy", "Theocracy"),
+    ("Free City", "Free City"),
 ]
 
 
@@ -86,7 +86,7 @@ def _safe_int(val, default=0, lo=None, hi=None):
 
 
 def _pts_to_svg(pts, closed=True):
-    """Конвертує список точок [[x, y], ...] або готовий SVG-рядок у шлях SVG."""
+    """Convert a list of points [[x, y], ...] or an SVG string into an SVG path."""
     if isinstance(pts, str):
         return pts.strip()
     if not isinstance(pts, (list, tuple)) or len(pts) < (3 if closed else 2):
@@ -103,7 +103,7 @@ def _pts_to_svg(pts, closed=True):
 
 
 def _svg_to_pts(d_str):
-    """Витягує координати вершин із простого SVG-шляху для shapely-обробки."""
+    """Extract vertex coordinates from a simple SVG path for shapely processing."""
     if not isinstance(d_str, str):
         return []
     nums = [float(m.group(0)) for m in re.finditer(r"[-+]?\d+(?:\.\d+)?", d_str)]
@@ -155,7 +155,7 @@ def _dist_to_poly_edge(x, y, poly):
 
 
 def _geom_to_svg_path(geom):
-    """Перетворює shapely Polygon / MultiPolygon у SVG path."""
+    """Convert a shapely Polygon / MultiPolygon into an SVG path."""
     if geom is None or geom.is_empty:
         return ""
     polys = [geom] if geom.geom_type == "Polygon" else list(getattr(geom, "geoms", []))
@@ -172,10 +172,10 @@ def _geom_to_svg_path(geom):
 
 
 # ---------------------------------------------------------------------------
-# Перебудова векторної геометрії
+# Rebuild vector geometry
 # ---------------------------------------------------------------------------
 def rebuild_custom_geometry(sim, geo_path=None):
-    """Перебудовує векторні контури суходолу, держав і провінцій з поточного світу."""
+    """Rebuild vector contours of land, states, and provinces from the current world."""
     w = sim.w
     meta = w.setdefault("meta", {})
     width = _safe_float(meta.get("width"), 1652.0, 200.0, 8000.0)
@@ -186,8 +186,8 @@ def rebuild_custom_geometry(sim, geo_path=None):
     lake_polys = [p for p in (_normalize_poly_item(x, True) for x in (cgeo.get("lakes") or [])) if p]
     river_lines = [p for p in (_normalize_poly_item(x, False) for x in (cgeo.get("rivers") or [])) if p]
 
-    # Якщо це існуюча Azgaar SVG-карта без кастомного рельєфу — зберігаємо її контури
-    # і швидко добудовуємо лише нові держави, щоб не руйнувати узбережжя й не гальмувати на 900+ містах.
+    # If this is an existing Azgaar SVG map without custom terrain, keep its contours
+    # and quickly build only new states to preserve coastlines and avoid slowing down on 900+ cities.
     if not meta.get("is_custom_world") and not (land_polys or lake_polys or river_lines) and geo_path and os.path.exists(geo_path):
         try:
             with open(geo_path, encoding="utf-8") as f:
@@ -266,7 +266,7 @@ def rebuild_custom_geometry(sim, geo_path=None):
                     if lp:
                         land_paths = [lp]
 
-            # Унікальні точки міст для діаграми Вороного
+            # Unique city points for Voronoi diagram
             unique_pts = {}
             for x, y, sid in all_pts:
                 key = (round(x, 2), round(y, 2))
@@ -338,7 +338,7 @@ def rebuild_custom_geometry(sim, geo_path=None):
 
 
 # ---------------------------------------------------------------------------
-# Генератор нової карти (Procedural або Blank)
+# New map generator (Procedural or Blank)
 # ---------------------------------------------------------------------------
 def _make_continent_poly(rng, cx, cy, rx, ry, points=20):
     pts = []
@@ -361,9 +361,9 @@ def _random_city_name(rng, culture_name="Wildlands"):
 
 
 def create_custom_world(params, maps_dir=None):
-    """Створює новий кастомний світ (процедурний або чисте полотно) і повертає (Sim, map_path)."""
+    """Create a new custom world (procedural or blank canvas) and return (Sim, map_path)."""
     p = params if isinstance(params, dict) else {}
-    world_name = str(p.get("name") or "Новий Світ").strip() or "Новий Світ"
+    world_name = str(p.get("name") or "New World").strip() or "New World"
     template = str(p.get("template") or "procedural").strip().lower()
     if template not in ("procedural", "blank"):
         template = "procedural"
@@ -420,7 +420,7 @@ def create_custom_world(params, maps_dir=None):
                                           rng.uniform(18, 36), rng.uniform(14, 28), points=10)
                 if all(_point_in_poly(pt[0], pt[1], lp) for pt in lk):
                     lakes_polys.append(lk)
-            # Річка від центру материка до узбережжя
+            # River from continent center to coast
             edge_pt = rng.choice(lp)
             mid_x = (mx + edge_pt[0]) * 0.5 + rng.uniform(-35, 35)
             mid_y = (my + edge_pt[1]) * 0.5 + rng.uniform(-25, 25)
@@ -430,19 +430,19 @@ def create_custom_world(params, maps_dir=None):
                 [round(edge_pt[0], 1), round(edge_pt[1], 1)],
             ])
 
-    # Культури
+    # Cultures
     cult_names = list(LD.CULTURE_SYLLABLES.keys())
     cultures = [{"i": 0, "name": "Wildlands", "type": "Generic"}]
     for idx in range(1, min(6, n_states + 1)):
         cname = cult_names[(idx - 1) % len(cult_names)]
         cultures.append({"i": idx, "name": cname, "type": "Generic"})
 
-    # Держави
+    # States
     states_raw = [{"i": 0, "name": "Neutrals", "fullName": "Neutrals", "form": "Lands", "color": "#808080"}]
     used_names = set()
     for sid in range(1, n_states + 1):
         cult = cultures[1 + ((sid - 1) % (len(cultures) - 1))]
-        base = "Аурелія" if is_blank and sid == 1 else LD.translit(_random_city_name(rng, cult["name"]))
+        base = "Aurelia" if is_blank and sid == 1 else LD.translit(_random_city_name(rng, cult["name"]))
         while base in used_names:
             base = LD.translit(_random_city_name(rng, cult["name"]))
         used_names.add(base)
@@ -464,7 +464,7 @@ def create_custom_world(params, maps_dir=None):
             "treasury": round(rng.uniform(250, 900), 1),
         })
 
-    # Міста (спочатку по 1 столиці для кожної держави, потім решта міст)
+    # Cities (1 capital per state first, then remaining cities)
     burgs_raw = [{}]
     provinces_raw = [0]
     city_coords = []
@@ -494,15 +494,15 @@ def create_custom_world(params, maps_dir=None):
         cy = round(sum(ys) / len(ys), 1)
         return cx, cy, _dist_to_poly_edge(cx, cy, poly)
 
-    features = [{"i": 0}] + [{"i": idx + 1, "land": True, "type": "continent", "name": f"Материк {idx + 1}"}
+    features = [{"i": 0}] + [{"i": idx + 1, "land": True, "type": "continent", "name": f"Continent {idx + 1}"}
                               for idx in range(len(land_polys))]
 
-    # Столиці
+    # Capitals
     for sid in range(1, n_states + 1):
         fi = (sid - 1) % len(land_polys)
         x, y, edge_d = pick_point_in_land(fi, prefer_coast=(not is_blank and rng.random() < 0.45))
         city_coords.append((x, y))
-        cname = "Першоград" if (is_blank and sid == 1) else LD.translit(_random_city_name(rng))
+        cname = "Firsthold" if (is_blank and sid == 1) else LD.translit(_random_city_name(rng))
         pop_k = round(rng.uniform(18.0, 48.0), 2) if not is_blank else 20.0
         is_port = 1 if edge_d <= 28.0 else 0
         burgs_raw.append({
@@ -511,18 +511,18 @@ def create_custom_world(params, maps_dir=None):
             "walls": 1, "citadel": 1, "temple": 1, "plaza": 1, "market": sid,
         })
         provinces_raw.append({
-            "i": sid, "name": f"Столична земля {cname}", "fullName": f"Провінція {cname}",
-            "form": "Столичний округ", "state": sid, "center": sid, "burg": sid,
+            "i": sid, "name": f"Capital Lands of {cname}", "fullName": f"Province of {cname}",
+            "form": "Capital District", "state": sid, "center": sid, "burg": sid,
             "color": states_raw[sid]["color"], "burgs": [sid],
         })
 
-    # Звичайні міста
+    # Regular cities
     for bid in range(n_states + 1, n_burgs + 1):
         sid = 1 + ((bid - 1) % n_states)
         cap = burgs_raw[sid]
         fi = cap["feature"] - 1
         prefer_coast = rng.random() < 0.35
-        # Намагаємось ставити неподалік від столиці тієї ж держави
+        # Try to place near the capital of the same state
         poly = land_polys[fi]
         bx = by = edge_d = None
         for _ in range(50):
@@ -544,8 +544,8 @@ def create_custom_world(params, maps_dir=None):
         if len(provinces_raw) <= n_states + n_states and rng.random() < 0.35:
             pid = len(provinces_raw)
             provinces_raw.append({
-                "i": pid, "name": f"Край {cname}", "fullName": f"Провінція {cname}",
-                "form": rng.choice(["Графство", "Марка", "Баронство", "Земля"]),
+                "i": pid, "name": f"{cname} March", "fullName": f"Province of {cname}",
+                "form": rng.choice(["County", "March", "Barony", "Shire"]),
                 "state": sid, "center": bid, "burg": bid, "color": states_raw[sid]["color"], "burgs": [bid],
             })
         else:
@@ -556,10 +556,10 @@ def create_custom_world(params, maps_dir=None):
             "walls": 1 if pop_k > 10 else 0, "citadel": 0, "temple": 1 if pop_k > 8 else 0, "plaza": 1,
         })
 
-    # Синтетичні клітинки для біомів і сільського населення
+    # Synthetic cells for biomes and rural population
     c_biome, c_state, c_culture, c_burg, c_prov = [], [], [], [], []
     for b in burgs_raw[1:]:
-        # Кожному місту додаємо по 4 навколишніх клітинки, щоб економіка мала реалістичну сировину
+        # Add 4 surrounding cells per city so the economy has realistic raw supply
         norm_y = b["y"] / max(height, 1)
         abs_lat = abs(lat_n - (lat_n - lat_s) * norm_y)
         if abs_lat > 52:
@@ -589,7 +589,7 @@ def create_custom_world(params, maps_dir=None):
                 "name": f"{_random_city_name(rng)} ({mtype})",
                 "x": mx,
                 "y": my,
-                "notes": "Згенерована локація пригод",
+                "notes": "Generated adventure location",
             })
 
     fmg_doc = {
@@ -675,13 +675,13 @@ def create_custom_world(params, maps_dir=None):
     world["meta"]["is_custom_world"] = True
     world["meta"]["template"] = template
     world["meta"]["map_rev"] = 1
-    # Відновлюємо українські назви форм правління, якщо задано
+    # Restore localized government form names if provided
     for sid, st in world["states"].items():
         raw_st = next((x for x in states_raw if x.get("i") == sid), None)
         if raw_st and raw_st.get("uk_form"):
             st["gov_text"] = raw_st["uk_form"]
             st["uk"] = f"{raw_st['uk_form']} {st['name']}"
-    # Збагачуємо маркери для конструктора
+    # Enrich markers for the builder
     for idx, mk in enumerate(world.get("markers", [])):
         mk.setdefault("id", idx + 1)
         mtype = str(mk.get("type", "ruins")).lower()
@@ -698,7 +698,7 @@ def create_custom_world(params, maps_dir=None):
 
 
 # ---------------------------------------------------------------------------
-# Повний CRUD сутностей світу
+# Full CRUD for world entities
 # ---------------------------------------------------------------------------
 def _sync_after_mutation(sim, geo_path=None, rebuild_geo=True):
     sim.build_runtime()
@@ -712,7 +712,7 @@ def _sync_after_mutation(sim, geo_path=None, rebuild_geo=True):
 
 
 def _rebuild_edges_preserving_custom(sim):
-    """Перебудовує планарні ребра з урахуванням усіх існуючих ринків і збережених кастомних доріг."""
+    """Rebuild planar edges accounting for all existing markets and saved custom roads."""
     old_by_pair = {}
     for e in sim.edges:
         pair = (min(e["a"], e["b"]), max(e["a"], e["b"]))
@@ -747,7 +747,7 @@ def _rebuild_edges_preserving_custom(sim):
 
 
 def _resolve_good_ids(sim, items):
-    """Перетворює список ID або назв товарів на валідні ID товарів симуляції."""
+    """Convert a list of good IDs or names into valid simulation good IDs."""
     if isinstance(items, str):
         items = [x.strip() for x in items.split(",") if x.strip()]
     if not isinstance(items, (list, tuple)):
@@ -773,19 +773,19 @@ def _crud_state(sim, action, data):
     states = sim.states
     if action == "create":
         sid = max(states.keys(), default=0) + 1
-        uk_name = str(data.get("uk") or data.get("name") or f"Держава #{sid}").strip()
+        uk_name = str(data.get("uk") or data.get("name") or f"State #{sid}").strip()
         raw_name = str(data.get("name") or uk_name).strip()
-        gov = str(data.get("gov_text") or data.get("form") or "Королівство").strip()
+        gov = str(data.get("gov_text") or data.get("form") or "Kingdom").strip()
         color = str(data.get("color") or STATE_COLORS[(sid - 1) % len(STATE_COLORS)]).strip()
         if not re.fullmatch(r"#[0-9a-fA-F]{3,8}", color):
             color = STATE_COLORS[(sid - 1) % len(STATE_COLORS)]
-        ruler_name = str(data.get("ruler_name") or f"Правитель {raw_name}").strip()
-        dynasty = str(data.get("dynasty") or f"Дім {raw_name.split()[-1]}").strip()
+        ruler_name = str(data.get("ruler_name") or f"Ruler of {raw_name}").strip()
+        dynasty = str(data.get("dynasty") or f"House {raw_name.split()[-1]}").strip()
         treasury = _safe_float(data.get("treasury"), 450.0, 0.0, 1e9)
         poll_tax = _safe_float(data.get("poll_tax"), 0.8, 0.05, 10.0)
         sales_tax = _safe_float(data.get("sales_tax"), 0.06, 0.0, 0.5)
-        continent = str(data.get("continent") or "Кірос").strip()
-        coins = str(data.get("coins") or "Золота корона").strip()
+        continent = str(data.get("continent") or "Kiros").strip()
+        coins = str(data.get("coins") or "Gold Crown").strip()
         lore = str(data.get("lore") or "").strip()
 
         army_init = {"infantry": 800, "archers": 250, "cavalry": 120}
@@ -802,31 +802,31 @@ def _crud_state(sim, action, data):
             poll_tax=poll_tax, sales_tax=sales_tax, tax_mult=1.0,
             alert=1.0, war_power=1.0, army=dict(army_init), army0=dict(army_init),
             mercs=[], army_cost=0.02, pop_cache=15000.0, extinct=False,
-            ruler=dict(name=ruler_name, age=34, traits=["Прагматик"], collective=False,
+            ruler=dict(name=ruler_name, age=34, traits=["Pragmatic"], collective=False,
                        dynasty=dynasty, heir=None, consort_state=None),
         )
         for oid in states:
             if oid != sid:
                 sim.w.setdefault("relations", {}).setdefault(min(oid, sid), {})[max(oid, sid)] = 0.0
 
-        # Якщо передали координати або назву столиці — одразу створюємо місто-столицю
+        # If coordinates or capital name are provided, create the capital city immediately
         cap_name = str(data.get("capital_name") or "").strip()
         if data.get("create_capital", bool(cap_name or ("x" in data and "y" in data))):
             cap_x = _safe_float(data.get("x"), _safe_float(sim.w["meta"].get("width"), 1652.0) * 0.5, 10.0, 8000.0)
             cap_y = _safe_float(data.get("y"), _safe_float(sim.w["meta"].get("height"), 924.0) * 0.5, 10.0, 8000.0)
             _crud_burg(sim, "create", dict(
-                uk=cap_name or f"Столиця {uk_name}",
+                uk=cap_name or f"Capital of {uk_name}",
                 state=sid, x=cap_x, y=cap_y,
                 pop=_safe_float(data.get("capital_pop"), 15.0, 0.2, 5000.0),
                 capital=True, port=bool(data.get("capital_port", False)),
                 walls=True, create_market=True,
             ))
-        sim.log("politics", f"На карті світу постала нова держава: {uk_name}.", state=sid, sev=2)
-        return dict(ok=True, id=sid, message=f"Державу «{uk_name}» створено (#{sid}).")
+        sim.log("politics", f"A new state has arisen on the world map: {uk_name}.", state=sid, sev=2)
+        return dict(ok=True, id=sid, message=f"State '{uk_name}' created (#{sid}).")
 
     sid = _safe_int(data.get("id"), -1)
     if sid not in states:
-        return dict(error=f"Державу #{sid} не знайдено")
+        return dict(error=f"State #{sid} not found")
     st = states[sid]
     if action == "update":
         if data.get("uk"):
@@ -861,11 +861,11 @@ def _crud_state(sim, action, data):
                 sim.burgs[cap_id]["capital"] = True
                 sim.burgs[cap_id]["state"] = sid
                 st["capital"] = cap_id
-        return dict(ok=True, id=sid, message=f"Дані держави «{st['uk']}» оновлено.")
+        return dict(ok=True, id=sid, message=f"State '{st['uk']}' updated.")
 
     if action == "delete":
         if len(states) <= 1:
-            return dict(error="Не можна видалити єдину державу світу")
+            return dict(error="Cannot delete the only state in the world")
         target_sid = _safe_int(data.get("target_state_id"), -1)
         if target_sid not in states or target_sid == sid:
             target_sid = next(k for k in sorted(states) if k != sid)
@@ -886,15 +886,15 @@ def _crud_state(sim, action, data):
             if sid not in wr.get("attackers", []) and sid not in wr.get("defenders", [])
         ]
         sim.w["pacts"] = [pt for pt in sim.w.get("pacts", []) if sid not in (pt.get("a"), pt.get("b"))]
-        return dict(ok=True, id=sid, message=f"Державу «{removed_name}» видалено; її володіння передано {states[target_sid]['uk']}.")
-    return dict(error=f"Невідома дія: {action}")
+        return dict(ok=True, id=sid, message=f"State '{removed_name}' deleted; holdings transferred to {states[target_sid]['uk']}.")
+    return dict(error=f"Unknown action: {action}")
 
 
 def _crud_burg(sim, action, data):
     burgs = sim.burgs
     if action == "create":
         if not sim.states:
-            return dict(error="Спочатку створіть хоча б одну державу")
+            return dict(error="Create at least one state first")
         bid = max(burgs.keys(), default=0) + 1
         sid = _safe_int(data.get("state"), next(iter(sim.states)))
         if sid not in sim.states:
@@ -903,7 +903,7 @@ def _crud_burg(sim, action, data):
         meta_h = _safe_float(sim.w["meta"].get("height"), 924.0)
         x = round(_safe_float(data.get("x"), meta_w * 0.5, 5.0, meta_w - 5.0), 1)
         y = round(_safe_float(data.get("y"), meta_h * 0.5, 5.0, meta_h - 5.0), 1)
-        uk_name = str(data.get("uk") or data.get("name") or f"Місто #{bid}").strip()
+        uk_name = str(data.get("uk") or data.get("name") or f"City #{bid}").strip()
         raw_name = str(data.get("name") or uk_name).strip()
         pop_in = _safe_float(data.get("pop"), 8.0, 0.1, 1e7)
         pop_val = pop_in if pop_in >= 200.0 else pop_in * 1000.0
@@ -919,7 +919,7 @@ def _crud_burg(sim, action, data):
                 old_cap["capital"] = False
             sim.states[sid]["capital"] = bid
 
-        # Провінція
+        # Province
         pid = _safe_int(data.get("province"), -1)
         if pid not in sim.provinces or sim.provinces[pid].get("state") != sid:
             state_provs = [pr for pr in sim.provinces.values() if pr.get("state") == sid]
@@ -934,16 +934,16 @@ def _crud_burg(sim, action, data):
             else:
                 pid = max(sim.provinces.keys(), default=0) + 1
                 sim.provinces[pid] = dict(
-                    id=pid, name=uk_name, full_name=f"Провінція {uk_name}", uk=f"Провінція {uk_name}",
-                    form="Провінція", form_uk="Провінція", state=sid, core_state=sid,
+                    id=pid, name=uk_name, full_name=f"Province of {uk_name}", uk=f"Province of {uk_name}",
+                    form="Province", form_uk="Province", state=sid, core_state=sid,
                     occupied_by=None, siege=0.0, assimilation=0, center=bid, burg=bid,
                     color=sim.states[sid]["color"], burgs=[bid], specialty=None, lore="",
                     blazon="",
-                    governor=dict(name=f"Намісник {uk_name}", title="Намісник", age=38,
-                                  traits=["Ощадливий", "Спокійний"], loyalty=72, ambition=35),
+                    governor=dict(name=f"Governor of {uk_name}", title="Governor", age=38,
+                                  traits=["Thrifty", "Calm"], loyalty=72, ambition=35),
                 )
 
-        # Виробництво сировини
+        # Raw resource production
         raw_dict = {}
         for gid in _resolve_good_ids(sim, data.get("raw")):
             raw_dict[gid] = round(max(6.0, (pop_val / 1000.0) * 2.4), 1)
@@ -967,7 +967,7 @@ def _crud_burg(sim, action, data):
         if has_citadel and "citadel_fort" not in blds:
             blds.append("citadel_fort")
 
-        # Ринок
+        # Market
         state_markets = [m for m in sim.markets.values() if sim.burgs.get(m.get("center"), {}).get("state") == sid]
         make_market = bool(data.get("create_market", not bool(state_markets)))
         mk_id = _safe_int(data.get("market"), -1)
@@ -1004,12 +1004,12 @@ def _crud_burg(sim, action, data):
         if bid not in sim.provinces[pid].setdefault("burgs", []):
             sim.provinces[pid]["burgs"].append(bid)
         _rebuild_edges_preserving_custom(sim)
-        sim.log("economy", f"Засновано місто {uk_name} ({sim.states[sid]['uk']}).", state=sid, sev=1)
-        return dict(ok=True, id=bid, market_id=mk_id, message=f"Місто «{uk_name}» створено (#{bid}).")
+        sim.log("economy", f"City {uk_name} ({sim.states[sid]['uk']}) founded.", state=sid, sev=1)
+        return dict(ok=True, id=bid, market_id=mk_id, message=f"City '{uk_name}' created (#{bid}).")
 
     bid = _safe_int(data.get("id"), -1)
     if bid not in burgs:
-        return dict(error=f"Місто #{bid} не знайдено")
+        return dict(error=f"City #{bid} not found")
     b = burgs[bid]
     if action == "update":
         meta_w = _safe_float(sim.w["meta"].get("width"), 1652.0)
@@ -1065,11 +1065,11 @@ def _crud_burg(sim, action, data):
                 ]
         if coords_changed:
             _rebuild_edges_preserving_custom(sim)
-        return dict(ok=True, id=bid, message=f"Місто «{b['uk']}» оновлено.")
+        return dict(ok=True, id=bid, message=f"City '{b['uk']}' updated.")
 
     if action == "delete":
         if len(burgs) <= 1:
-            return dict(error="У світі має залишатися хоча б одне місто")
+            return dict(error="At least one city must remain in the world")
         removed_name = b["uk"]
         mk_id = b.get("market")
         del burgs[bid]
@@ -1091,8 +1091,8 @@ def _crud_burg(sim, action, data):
                     sim.w["edges"] = [e for e in sim.edges if e["a"] != mk_id and e["b"] != mk_id]
                     sim.edges = sim.w["edges"]
         _rebuild_edges_preserving_custom(sim)
-        return dict(ok=True, id=bid, message=f"Місто «{removed_name}» видалено.")
-    return dict(error=f"Невідома дія: {action}")
+        return dict(ok=True, id=bid, message=f"City '{removed_name}' deleted.")
+    return dict(error=f"Unknown action: {action}")
 
 
 def _crud_province(sim, action, data):
@@ -1100,17 +1100,17 @@ def _crud_province(sim, action, data):
     if action == "create":
         sid = _safe_int(data.get("state"), next(iter(sim.states), 1))
         if sid not in sim.states:
-            return dict(error=f"Державу #{sid} не знайдено")
+            return dict(error=f"State #{sid} not found")
         pid = max(provs.keys(), default=0) + 1
-        uk_name = str(data.get("uk") or data.get("name") or f"Провінція #{pid}").strip()
+        uk_name = str(data.get("uk") or data.get("name") or f"Province #{pid}").strip()
         center_id = _safe_int(data.get("burg"), sim.states[sid].get("capital") or next(iter(sim.burgs)))
         if center_id not in sim.burgs:
             center_id = next(iter(sim.burgs))
-        gov_name = str(data.get("governor_name") or f"Намісник {uk_name}").strip()
-        gov_trait = str(data.get("governor_trait") or "Ощадливий").strip()
+        gov_name = str(data.get("governor_name") or f"Governor of {uk_name}").strip()
+        gov_trait = str(data.get("governor_trait") or "Thrifty").strip()
         gov_loy = _safe_float(data.get("governor_loyalty"), 75.0, 0.0, 100.0)
         color = str(data.get("color") or sim.states[sid]["color"]).strip()
-        form_txt = str(data.get("form") or "Провінція").strip()
+        form_txt = str(data.get("form") or "Province").strip()
         provs[pid] = dict(
             id=pid, name=uk_name, full_name=uk_name, uk=uk_name,
             form=form_txt, form_uk=form_txt, state=sid, core_state=sid,
@@ -1118,15 +1118,15 @@ def _crud_province(sim, action, data):
             color=color, burgs=[center_id], blazon="",
             specialty=str(data.get("specialty") or "").strip() or None,
             lore=str(data.get("lore") or "").strip(),
-            governor=dict(name=gov_name, title="Намісник", age=40,
-                          traits=[gov_trait, "Спокійний"], loyalty=gov_loy, ambition=35),
+            governor=dict(name=gov_name, title="Governor", age=40,
+                          traits=[gov_trait, "Calm"], loyalty=gov_loy, ambition=35),
         )
         sim.burgs[center_id]["province"] = pid
-        return dict(ok=True, id=pid, message=f"Провінцію «{uk_name}» створено (#{pid}).")
+        return dict(ok=True, id=pid, message=f"Province '{uk_name}' created (#{pid}).")
 
     pid = _safe_int(data.get("id"), -1)
     if pid not in provs:
-        return dict(error=f"Провінцію #{pid} не знайдено")
+        return dict(error=f"Province #{pid} not found")
     pr = provs[pid]
     if action == "update":
         if data.get("uk"):
@@ -1156,13 +1156,13 @@ def _crud_province(sim, action, data):
             gov["trait"] = str(data["governor_trait"]).strip()
         if "governor_loyalty" in data and data["governor_loyalty"] is not None and data["governor_loyalty"] != "":
             gov["loyalty"] = _safe_float(data["governor_loyalty"], gov.get("loyalty", 70), 0.0, 100.0)
-        return dict(ok=True, id=pid, message=f"Провінцію «{pr['uk']}» оновлено.")
+        return dict(ok=True, id=pid, message=f"Province '{pr['uk']}' updated.")
 
     if action == "delete":
         removed = pr["uk"]
         del provs[pid]
-        return dict(ok=True, id=pid, message=f"Провінцію «{removed}» видалено.")
-    return dict(error=f"Невідома дія: {action}")
+        return dict(ok=True, id=pid, message=f"Province '{removed}' deleted.")
+    return dict(error=f"Unknown action: {action}")
 
 
 def _crud_edge(sim, action, data):
@@ -1178,7 +1178,7 @@ def _crud_edge(sim, action, data):
             if bb in sim.burgs:
                 b = sim.burgs[bb]["market"]
         if a not in sim.markets or b not in sim.markets or a == b:
-            return dict(error="Вкажіть два різні дійсні ринки або міста")
+            return dict(error="Specify two distinct valid markets or cities")
         kind = str(data.get("kind") or "road").strip().lower()
         if kind not in ("prospective", "trail", "road", "highway", "sea"):
             kind = "road"
@@ -1195,7 +1195,7 @@ def _crud_edge(sim, action, data):
             existing["sea"] = is_sea
             existing["condition"] = 100.0
             existing["custom"] = True
-            return dict(ok=True, message=f"Шлях {cb_a['uk']} ↔ {cb_b['uk']} оновлено ({kind}).")
+            return dict(ok=True, message=f"Route {cb_a['uk']} <-> {cb_b['uk']} updated ({kind}).")
         edge = dict(
             a=pair[0], b=pair[1], dist=max(1.0, dist_km), sea=is_sea, kind=kind,
             flow=0.0, condition=100.0, smuggling_flow=0.0, custom=True,
@@ -1206,23 +1206,23 @@ def _crud_edge(sim, action, data):
         sim.markets[pair[0]].setdefault("edges", []).append(idx)
         sim.markets[pair[1]].setdefault("edges", []).append(idx)
         RT.ensure_highways(sim, rebuild=True)
-        return dict(ok=True, id=idx, message=f"Прокладено шлях {cb_a['uk']} ↔ {cb_b['uk']} ({kind}).")
+        return dict(ok=True, id=idx, message=f"Route {cb_a['uk']} <-> {cb_b['uk']} created ({kind}).")
 
     if action == "delete":
         idx = _safe_int(data.get("edge_index"), -1)
         if 0 <= idx < len(sim.edges):
             sim.edges.pop(idx)
             _rebuild_edges_preserving_custom(sim)
-            return dict(ok=True, message="Торговий шлях видалено.")
+            return dict(ok=True, message="Trade route deleted.")
         a, b = _safe_int(data.get("a"), -1), _safe_int(data.get("b"), -1)
         pair = (min(a, b), max(a, b))
         before = len(sim.edges)
         sim.w["edges"] = [e for e in sim.edges if (min(e["a"], e["b"]), max(e["a"], e["b"])) != pair]
         sim.edges = sim.w["edges"]
         if len(sim.edges) == before:
-            return dict(error="Шлях не знайдено")
-        return dict(ok=True, message="Торговий шлях видалено.")
-    return dict(error=f"Невідома дія: {action}")
+            return dict(error="Route not found")
+        return dict(ok=True, message="Trade route deleted.")
+    return dict(error=f"Unknown action: {action}")
 
 
 def _crud_marker(sim, action, data):
@@ -1232,7 +1232,7 @@ def _crud_marker(sim, action, data):
     if action == "create":
         mid = max((_safe_int(m.get("id"), 0) for m in markers), default=0) + 1
         mtype = str(data.get("type") or "ruins").strip().lower()
-        name = str(data.get("name") or f"Локація #{mid}").strip()
+        name = str(data.get("name") or f"Location #{mid}").strip()
         meta_w = _safe_float(sim.w["meta"].get("width"), 1652.0)
         meta_h = _safe_float(sim.w["meta"].get("height"), 924.0)
         x = round(_safe_float(data.get("x"), meta_w * 0.5, 0.0, meta_w), 1)
@@ -1243,14 +1243,14 @@ def _crud_marker(sim, action, data):
             notes=str(data.get("notes") or "").strip(), custom=True,
         )
         markers.append(mk)
-        return dict(ok=True, id=mid, message=f"Маркер «{name}» додано на карту.")
+        return dict(ok=True, id=mid, message=f"Marker '{name}' added to map.")
 
     mid = _safe_int(data.get("id"), -1)
     target = next((m for m in markers if _safe_int(m.get("id"), -1) == mid), None)
     if target is None and 0 <= mid < len(markers):
         target = markers[mid]
     if target is None:
-        return dict(error=f"Маркер #{mid} не знайдено")
+        return dict(error=f"Marker #{mid} not found")
     if action == "update":
         if data.get("name"):
             target["name"] = str(data["name"]).strip()
@@ -1263,11 +1263,11 @@ def _crud_marker(sim, action, data):
             target["y"] = round(_safe_float(data["y"], target["y"]), 1)
         if "notes" in data and data["notes"] is not None:
             target["notes"] = str(data["notes"])
-        return dict(ok=True, id=target["id"], message=f"Маркер «{target['name']}» оновлено.")
+        return dict(ok=True, id=target["id"], message=f"Marker '{target['name']}' updated.")
     if action == "delete":
         markers.remove(target)
-        return dict(ok=True, id=mid, message=f"Маркер «{target.get('name', mid)}» видалено.")
-    return dict(error=f"Невідома дія: {action}")
+        return dict(ok=True, id=mid, message=f"Marker '{target.get('name', mid)}' deleted.")
+    return dict(error=f"Unknown action: {action}")
 
 
 def _crud_good(sim, action, data):
@@ -1279,8 +1279,8 @@ def _crud_good(sim, action, data):
         else:
             gid = _safe_int(gid_in, -1) if str(gid_in).lstrip("-").isdigit() else str(gid_in).strip()
             if gid == -1 or not gid:
-                return dict(error="Невірний ID товару")
-        name = str(data.get("name") or f"Товар #{gid}").strip()
+                return dict(error="Invalid good ID")
+        name = str(data.get("name") or f"Good #{gid}").strip()
         kind = str(data.get("kind") or "raw").strip().lower()
         val = _safe_float(data.get("value"), 1.5, 0.05, 1e6)
         cov = {c: 0.0 for c in LD.CATEGORIES}
@@ -1293,7 +1293,7 @@ def _crud_good(sim, action, data):
         goods[gid] = dict(
             id=gid, name=name, value=val,
             tags=[t for t in (data.get("tags") or ([kind] if kind else [])) if isinstance(t, str)],
-            unit=str(data.get("unit") or "од.").strip(),
+            unit=str(data.get("unit") or "u.").strip(),
             cover=cov, recipes=list(data.get("recipes") or []),
             chance=_safe_float(data.get("chance"), 0.1, 0.0, 100.0),
             biome_out={}, cult_mult={},
@@ -1303,18 +1303,18 @@ def _crud_good(sim, action, data):
         for m in sim.markets.values():
             m.setdefault("stock", {}).setdefault(gid, 0.0)
             m.setdefault("price", {}).setdefault(gid, val)
-        return dict(ok=True, id=gid, message=f"Товар «{name}» збережено (#{gid}).")
+        return dict(ok=True, id=gid, message=f"Good '{name}' saved (#{gid}).")
 
     if action == "delete":
         gid = _safe_int(data.get("id"), -1) if str(data.get("id", "")).isdigit() else data.get("id")
         if gid not in goods:
-            return dict(error="Товар не знайдено")
+            return dict(error="Good not found")
         del goods[gid]
         for m in sim.markets.values():
             m.get("stock", {}).pop(gid, None)
             m.get("price", {}).pop(gid, None)
-        return dict(ok=True, id=gid, message="Товар видалено.")
-    return dict(error=f"Невідома дія: {action}")
+        return dict(ok=True, id=gid, message="Good deleted.")
+    return dict(error=f"Unknown action: {action}")
 
 
 def _crud_terrain(sim, action, data):
@@ -1323,22 +1323,22 @@ def _crud_terrain(sim, action, data):
         closed = action != "add_river"
         pts = _normalize_poly_item(data.get("pts"), closed=closed)
         if not pts:
-            return dict(error=f"Недостатньо точок для {'полігона' if closed else 'лінії'}")
+            return dict(error=f"Not enough points for {'polygon' if closed else 'line'}")
         bucket = "land" if action == "add_land" else ("lakes" if action == "add_lake" else "rivers")
         cgeo.setdefault(bucket, []).append(pts)
-        label = {"land": "Суходіл / острів", "lakes": "Озеро", "rivers": "Річку"}[bucket]
-        return dict(ok=True, message=f"{label} додано на карту ({len(pts)} вершин).")
+        label = {"land": "Landmass / island", "lakes": "Lake", "rivers": "River"}[bucket]
+        return dict(ok=True, message=f"{label} added to map ({len(pts)} vertices).")
     if action == "clear":
         layer = str(data.get("layer") or "all").strip().lower()
         for k in ("land", "lakes", "rivers"):
             if layer in (k, "all"):
                 cgeo[k] = []
-        return dict(ok=True, message=f"Очищено шар рельєфу: {layer}.")
-    return dict(error=f"Невідома дія рельєфу: {action}")
+        return dict(ok=True, message=f"Cleared terrain layer: {layer}.")
+    return dict(error=f"Unknown terrain action: {action}")
 
 
 def world_entity_crud(sim, kind, action, data, geo_path=None):
-    """Універсальна точка входу для створення, оновлення та видалення об'єктів світу."""
+    """Universal entry point for creating, updating, and deleting world entities."""
     kind = str(kind or "").strip().lower()
     action = str(action or "").strip().lower()
     data = data if isinstance(data, dict) else {}
@@ -1353,7 +1353,7 @@ def world_entity_crud(sim, kind, action, data, geo_path=None):
     }
     fn = handlers.get(kind)
     if fn is None:
-        return dict(error=f"Невідомий тип об'єкта: {kind}")
+        return dict(error=f"Unknown entity kind: {kind}")
     res = fn(sim, action, data)
     if res.get("error"):
         return res
@@ -1362,15 +1362,15 @@ def world_entity_crud(sim, kind, action, data, geo_path=None):
 
 
 # ---------------------------------------------------------------------------
-# Пакетний імпорт (підтягування) та експорт власних даних / карт
+# Batch import and export of custom data / maps
 # ---------------------------------------------------------------------------
 def import_custom_data(sim, payload, geo_path=None):
-    """Підтягує власні дані (держави, міста, провінції, товари, маркери, дороги, гео) у живий світ."""
+    """Import custom data (states, cities, provinces, goods, markers, roads, geo) into the live world."""
     if not isinstance(payload, dict):
-        return dict(error="Очікується JSON-об'єкт із даними")
+        return dict(error="Expected a JSON data object")
     counts = collections.Counter()
 
-    # 1) Конфіг та мета
+    # 1) Config and meta
     if isinstance(payload.get("config"), dict):
         for k, v in payload["config"].items():
             if k in sim.w.setdefault("config", {}):
@@ -1382,7 +1382,7 @@ def import_custom_data(sim, payload, geo_path=None):
                 sim.w.setdefault("meta", {})[k] = str(payload["meta"][k])
                 counts["meta"] += 1
 
-    # 2) Кастомна векторна геометрія
+    # 2) Custom vector geometry
     if isinstance(payload.get("custom_geo"), dict):
         cg = payload["custom_geo"]
         target = sim.w.setdefault("custom_geo", {"land": [], "lakes": [], "rivers": []})
@@ -1396,14 +1396,14 @@ def import_custom_data(sim, payload, geo_path=None):
                     target.setdefault(bucket, []).extend(cleaned)
                 counts["terrain"] += len(cleaned)
 
-    # 3) Товари
+    # 3) Goods
     for g in payload.get("goods") or []:
         if isinstance(g, dict):
             res = _crud_good(sim, "create" if "id" not in g or g["id"] not in sim.goods else "update", g)
             if not res.get("error"):
                 counts["goods"] += 1
 
-    # 4) Держави (створюємо або оновлюємо, запам'ятовуючи відповідність зовнішніх імен/ID)
+    # 4) States (create or update, tracking external name/ID mapping)
     state_name_to_id = {st["uk"].lower(): sid for sid, st in sim.states.items()}
     state_name_to_id.update({st["name"].lower(): sid for sid, st in sim.states.items()})
     for s in payload.get("states") or []:
@@ -1424,7 +1424,7 @@ def import_custom_data(sim, payload, geo_path=None):
             state_name_to_id[st["uk"].lower()] = sid
             state_name_to_id[st["name"].lower()] = sid
 
-    # 5) Міста
+    # 5) Cities
     burg_name_to_id = {b["uk"].lower(): bid for bid, b in sim.burgs.items()}
     for b in payload.get("burgs") or []:
         if not isinstance(b, dict):
@@ -1447,7 +1447,7 @@ def import_custom_data(sim, payload, geo_path=None):
             bid = res["id"]
             burg_name_to_id[sim.burgs[bid]["uk"].lower()] = bid
 
-    # 6) Провінції
+    # 6) Provinces
     for pr in payload.get("provinces") or []:
         if not isinstance(pr, dict):
             continue
@@ -1461,7 +1461,7 @@ def import_custom_data(sim, payload, geo_path=None):
         if not res.get("error"):
             counts["provinces"] += 1
 
-    # 7) Шляхи й маркери
+    # 7) Routes and markers
     for ed in payload.get("edges") or []:
         if isinstance(ed, dict):
             ed_copy = dict(ed)
@@ -1483,11 +1483,11 @@ def import_custom_data(sim, payload, geo_path=None):
     need_geo = bool(counts["states"] or counts["burgs"] or counts["provinces"] or counts["terrain"])
     _sync_after_mutation(sim, geo_path=geo_path, rebuild_geo=need_geo)
     total = sum(counts.values())
-    return dict(ok=True, counts=dict(counts), message=f"Імпортовано елементів: {total}.")
+    return dict(ok=True, counts=dict(counts), message=f"Imported items: {total}.")
 
 
 def export_custom_map(sim, out_path=None):
-    """Експортує поточний світ у портативний FMG+Feria JSON-формат карти."""
+    """Export the current world to a portable FMG+Feria JSON map format."""
     w = sim.w
     meta = w.get("meta", {})
     width = _safe_float(meta.get("width"), 1652.0)
@@ -1523,7 +1523,7 @@ def export_custom_map(sim, out_path=None):
         pr = sim.provinces[pid]
         provs_raw.append({
             "i": pid, "name": pr.get("name", pr["uk"]), "fullName": pr.get("uk", pr.get("name", "")),
-            "form": pr.get("form", "Провінція"), "state": pr.get("state", 1),
+            "form": pr.get("form", "Province"), "state": pr.get("state", 1),
             "center": pr.get("center", pr.get("burg", 1)), "burg": pr.get("burg", 1),
             "color": pr.get("color", "#888888"), "burgs": list(pr.get("burgs", [])),
         })
@@ -1544,7 +1544,7 @@ def export_custom_map(sim, out_path=None):
         },
         "mapCoordinates": {"latN": meta.get("lat_n", 55.0), "latS": meta.get("lat_s", -25.0)},
         "pack": {
-            "features": [{"i": 0}, {"i": 1, "land": True, "type": "continent", "name": "Материк"}],
+            "features": [{"i": 0}, {"i": 1, "land": True, "type": "continent", "name": "Continent"}],
             "cultures": [{"i": 0, "name": "Wildlands", "type": "Generic"}, {"i": 1, "name": "Wildlands", "type": "Generic"}],
             "states": states_raw,
             "burgs": burgs_raw,

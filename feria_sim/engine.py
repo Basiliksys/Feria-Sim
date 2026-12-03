@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Економічне ядро симуляції Ферії.
+"""Economic simulation core of Feria.
 
-Крок симуляції = 1 місяць. Порядок місяця:
-  події → виробництво (сировина + ремесло за рецептами) → торгівля між ринками
-  → споживання → ціни → фінанси держав → населення → політика/війни → журнал.
-Стан світу — один JSON-сумісний словник (`world`), детермінований від зерна.
+Simulation step = 1 month. Monthly order:
+  events -> production (raw + craft recipes) -> inter-market trade
+  -> consumption -> prices -> state finances -> population -> politics/wars -> journal.
+World state is a single JSON-compatible dict (`world`), deterministic from seed.
 """
 import collections
 import math
@@ -14,12 +14,12 @@ import random
 from . import _accel as AC
 from . import gm as GM, lore_data as LD
 
-PMIN, PMAX = 0.30, 6.0          # межі ціни відносно базової
-COVER_MONTHS = 1.5               # цільовий запас у місяцях попиту
+PMIN, PMAX = 0.30, 6.0          # price bounds relative to base
+COVER_MONTHS = 1.5               # target stock in months of demand
 AGRI_TAGS = {"food", "clothing"}
 
-# Спільний контракт конфігурації. worldgen.py копіює ці значення у world["config"],
-# а Sim.cfg() використовує їх як фолбек для старих збережень.
+# Shared config contract. worldgen.py copies these defaults into world["config"],
+# and Sim.cfg() uses them as fallback for legacy saves.
 CONFIG_DEFAULTS = {
     "price_elasticity": 0.18,
     "carry_cap": 1.65,
@@ -38,20 +38,20 @@ CONFIG_DEFAULTS = {
     "mil_goods_per_head": 0.002,
     "event_rate": 1.0,
     "war_rate": 1.0,
-    # каравани за готовими магістралями з карти
+    # caravans along map highways
     "caravan_enabled": True,
     "caravan_share": 0.35,
     "caravan_max_active": 64,
     "caravan_hub_count": 5,
-    # регіональна географія та спеціалізовані товари
+    # regional geography and specialized goods
     "geography_enabled": True,
     "special_goods_enabled": True,
     "specialty_rate": 1.0,
-    # інфраструктура, міграція біженців та тіньова економіка
+    # infrastructure, refugee migration, and shadow economy
     "auto_infra_enabled": True,
     "migration_enabled": True,
     "smuggling_enabled": True,
-    # існуючі ключі (фолбек для старих/неповних збережень)
+    # existing keys (fallback for legacy/incomplete saves)
     "per_capita": {"food": 10.0, "utilities": 4.0, "construction": 1.5, "luxury": 0.8},
     "craft_scale": 1.0,
     "transport_rate": 0.012,
@@ -63,12 +63,12 @@ CONFIG_DEFAULTS = {
 
 
 def seed_market_capital(pop):
-    """Початковий капітал ринку, похідний від населення його центру."""
+    """Initial market capital derived from its hub population."""
     return max(100.0, float(pop or 0.0) * 0.01)
 
 
 # ---------------------------------------------------------------------------
-# Збереження / завантаження
+# Save / Load
 # ---------------------------------------------------------------------------
 def _intkeys(o):
     _dict = dict
@@ -123,14 +123,14 @@ def save_world(world, path):
 
 
 # ---------------------------------------------------------------------------
-# Допоміжне
+# Helpers
 # ---------------------------------------------------------------------------
 def clamp(x, a, b):
     return a if x < a else b if x > b else x
 
 
 def _finite(value, default=0.0):
-    """Безпечне приведення до скінченного float (для недовірених даних)."""
+    """Safe cast to finite float (for untrusted inputs)."""
     try:
         v = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -139,12 +139,12 @@ def _finite(value, default=0.0):
 
 
 def _as_int(value, default=0):
-    """Безпечне приведення до int (рядки типу 'x' дають default)."""
+    """Safe cast to int (strings like 'x' yield default)."""
     return int(_finite(value, default))
 
 
 def _normalize_caravan(c, goods, markets):
-    """Приводить караван зі старого/пошкодженого сейву до безпечного вигляду."""
+    """Normalize a caravan record from an old/corrupted save into safe shape."""
     if not isinstance(c, dict):
         return None
     g, dest = c.get("good"), _as_int(c.get("dest"), -1)
@@ -170,7 +170,7 @@ def _normalize_caravan(c, goods, markets):
 
 
 def season(month, lat):
-    """(множник врожайності, холод 0..1) для місяця 1..12 на широті lat."""
+    """(yield_mult, cold 0..1) for month 1..12 at latitude lat."""
     m = month if lat >= 0 else (month + 5) % 12 + 1
     warm = math.cos(2 * math.pi * (m - 7) / 12)
     amp = clamp(abs(lat) / 50.0, 0.1, 1.0)
@@ -186,7 +186,7 @@ def date_str(world):
 
 
 class Sim:
-    """Обгортка над `world` з кешами та кроком симуляції."""
+    """Wrapper over `world` with caches and simulation step."""
 
     def __init__(self, world, seed=None):
         self.w = world
@@ -221,7 +221,7 @@ class Sim:
         w.setdefault("migration_flows", [])
         w.setdefault("chronicle", [])
         from . import geography as GT, routes as RT
-        # Спочатку міграція провінцій, бо географія й GM-нотатки посилаються на них.
+        # Migrate provinces first, since geography and GM notes reference them.
         self._ensure_provinces()
         self.geography = GT.ensure_geography(w)
         upgraded = RT.upgrade_legacy_edges(self)
@@ -241,8 +241,8 @@ class Sim:
             if isinstance(e, dict):
                 e.setdefault("condition", 100.0)
                 e.setdefault("smuggling_flow", 0.0)
-        # Нормалізація недовірених/старих даних: жоден товар чи значення не має
-        # вибити симуляцію (KeyError / NaN / inf).
+        # Normalize untrusted/legacy data: no good or value should crash
+        # the simulation (KeyError / NaN / inf).
         goods = self.goods
         for gid, gd in list(goods.items()):
             if not isinstance(gd, dict):
@@ -299,7 +299,7 @@ class Sim:
             self.state_burgs[b["state"]].append(bid)
         self.cat_goods = {c: [g for g, d in self.goods.items() if d["cover"].get(c, 0) > 0]
                           for c in LD.CATEGORIES}
-        # глибина ланцюга виробництва (для порядку ремесла)
+        # production chain depth (for craft ordering)
         depth = {}
 
         def dep(g, stack=()):
@@ -359,7 +359,7 @@ class Sim:
         PO.war_pairs(self)
 
     def _ensure_provinces(self):
-        """Мігрує старі збереження без повної прив'язки провінцій чи намісників."""
+        """Migrate legacy saves lacking full province or governor bindings."""
         if not self.burgs:
             return
         by_st = collections.defaultdict(list)
@@ -385,13 +385,13 @@ class Sim:
             p.setdefault("occupied_by", None)
             p.setdefault("siege", 0.0)
             p.setdefault("assimilation", 0)
-            p.setdefault("form_uk", LD.PROVINCE_FORM_UK.get(p.get("form") or "", "Провінція"))
+            p.setdefault("form_uk", LD.PROVINCE_FORM_UK.get(p.get("form") or "", "Province"))
             p.setdefault("uk", f"{p['form_uk']} {LD.translit(p['name'])}")
             p.setdefault("blazon", LD.blazon_coa(p.get("coa")))
-            p.setdefault("specialty", "Змішане господарство")
-            p.setdefault("lore", f"Край держави {self.sname(p['state'])}.")
+            p.setdefault("specialty", "Mixed Economy")
+            p.setdefault("lore", f"Region of {self.sname(p['state'])}.")
             if not isinstance(p.get("governor"), dict):
-                title = LD.GOVERNOR_TITLE.get(p["form_uk"], "Намісник")
+                title = LD.GOVERNOR_TITLE.get(p["form_uk"], "Governor")
                 p["governor"] = dict(name=f"{title} {LD.translit(p['name'])}", age=40,
                                      traits=["wise_steward", "iron_commander"], loyalty=75.0)
         for b in self.burgs.values():
@@ -424,7 +424,7 @@ class Sim:
             self.market_state[mid] = self.burgs[m["center"]]["state"]
         self.market_burgs = {mid: [b for b in m["burgs"]] for mid, m in self.markets.items()}
 
-    # ------------------------------------------------------------------ модифікатори
+    # ------------------------------------------------------------------ modifiers
     def add_mod(self, scope, sid, key, val, months, src="", kind="mult"):
         value = _finite(val, 0.0)
         try:
@@ -506,7 +506,7 @@ class Sim:
     def ma(self, scope, sid, key):
         return self._add.get((scope, sid, key), 0.0)
 
-    # ------------------------------------------------------------------ журнал
+    # ------------------------------------------------------------------ journal
     def log(self, kind, text, **kw):
         d = self.w["date"]
         rec = dict(y=d["year"], m=d["month"], kind=kind, text=text)
@@ -524,15 +524,15 @@ class Sim:
 
     def sname(self, sid):
         st = self.states.get(sid)
-        return st["uk"] if st else f"держава #{sid}"
+        return st["uk"] if st else f"state #{sid}"
 
     def bname(self, bid):
         b = self.burgs.get(bid)
-        return b.get("uk", b["name"]) if b else f"місто #{bid}"
+        return b.get("uk", b["name"]) if b else f"city #{bid}"
 
-    # ------------------------------------------------------------------ контракт модулів
+    # ------------------------------------------------------------------ module contract
     def cfg(self, key, default=None):
-        """Читає world.config з фолбеком до загального контракту (старі збереження)."""
+        """Read world.config with fallback to the shared contract (legacy saves)."""
         cfg = self.w.get("config")
         if not isinstance(cfg, dict):
             cfg = CONFIG_DEFAULTS
@@ -541,11 +541,11 @@ class Sim:
         return CONFIG_DEFAULTS.get(key, default)
 
     def gid(self, name, default=None):
-        """Стабільна назва товару -> канонічний ID (див. LD.GOOD_IDS)."""
+        """Stable good name -> canonical ID (see LD.GOOD_IDS)."""
         return LD.GOOD_IDS.get(name, default)
 
     def state_mult(self, sid, key, default=1.0):
-        """Безпечний мультиплікатор держави (trade_mod/tariff_mod/war_power)."""
+        """Safe state multiplier (trade_mod/tariff_mod/war_power)."""
         st = self.states.get(sid)
         if not isinstance(st, dict):
             return default
@@ -558,7 +558,7 @@ class Sim:
             return default
 
     def state_power(self, sid):
-        """Потужність держави для історії/відображення; відсутнє war_power = 1.0."""
+        """State power for history/display; missing war_power = 1.0."""
         st = self.states.get(sid, {})
         val = st.get("power")
         if val is not None:
@@ -573,7 +573,7 @@ class Sim:
             return 0.0
 
     def mil_demand_units(self, sid, war=None):
-        """Обсяг військового попиту держави з урахуванням mil_k (використовує й politics.py)."""
+        """Military demand volume of a state considering mil_k (also used by politics.py)."""
         st = self.states.get(sid)
         if not st:
             return 0.0
@@ -584,7 +584,7 @@ class Sim:
         mult = 1.0 + 0.6 * bool(war)
         return heads * float(self.cfg("mil_goods_per_head", 0.002)) * float(self.cfg("mil_k", 1.0)) * mult
 
-    # ------------------------------------------------------------------ основний цикл
+    # ------------------------------------------------------------------ main loop
     def run(self, months, progress=None):
         for i in range(months):
             self.tick()
@@ -645,7 +645,7 @@ class Sim:
             self._season_cache[bid] = res
         return res
 
-    # ------------------------------------------------------------------ виробництво
+    # ------------------------------------------------------------------ production
     def produce(self, month, rng):
         cfg = self.w["config"]
         cs = cfg["craft_scale"]
@@ -657,7 +657,7 @@ class Sim:
         for mid, m in self.markets.items():
             stock, price = m["stock"], m["price"]
             bl = self.market_burgs[mid]
-            # 1) сировина
+            # 1) raw resources
             slots = []
             for bid in bl:
                 b = self.burgs[bid]
@@ -706,7 +706,7 @@ class Sim:
                 for sl in b["craft"]:
                     slots.append((self.depth[sl["good"]], bid, sl))
             slots.sort(key=lambda t: t[0])
-            # 2) ремесло: щомісяця обираємо найкращий наявний рецепт
+            # 2) crafts: pick the best available recipe each month
             want = m.setdefault("want", {})
             dynamic = bool(self.cfg("dynamic_recipes", True))
             rcost_cache = {}
@@ -742,7 +742,7 @@ class Sim:
                             need = q * cap
                             if need > 1e-9:
                                 rfrac = min(rfrac, max(0.0, stock.get(i, 0.0)) / need)
-                        # пріоритет: прибутковість і наявність сировини; idx — стабільний тайбрейк
+                        # priority: profitability and raw input availability; idx is stable tiebreak
                         score = (gp - rcost + 0.01) * rfrac - idx * 1e-6
                         if chosen is None or score > chosen[0]:
                             chosen = (score, rec, rcost, rfrac)
@@ -762,7 +762,7 @@ class Sim:
                             rfrac = min(rfrac, max(0.0, stock.get(i, 0.0)) / need)
                     chosen = (0.0, rec, rcost, rfrac)
                 _, recipe, cost, frac = chosen
-                # збиткове ремесло не споживає сировину взагалі
+                # unprofitable craft consumes no raw inputs at all
                 if gp < cost:
                     frac = 0.0
                 else:
@@ -780,18 +780,18 @@ class Sim:
                 self.acc["gdp"][b["state"]] += b.get("_out", 0.0)
                 self.acc["pop"][b["state"]] += b["pop"] + b["rural"]
 
-    # ------------------------------------------------------------------ торгівля
+    # ------------------------------------------------------------------ trade
     def trade(self, rng):
         cfg = self.w["config"]
         rate = max(0.0, _finite(cfg.get("transport_rate"), 0.012))
         capital_on = bool(self.cfg("capital_constraint", True))
         budget_factor = float(self.cfg("trade_budget_factor", 2.0))
         caravan_share = clamp(_finite(self.cfg("caravan_share"), 0.35), 0.0, 1.0)
-        # тимчасові (несеріалізовані) лічильники поточного місяця
+        # temporary (non-serialized) counters for the current month
         self.imported_this_tick = collections.defaultdict(set)
         self.trade_spent = collections.defaultdict(float)
-        # Каравани йдуть готовими магістралями; попарна торгівля нижче —
-        # лише «остання миля» й послаблена на маршрутних ребрах.
+        # Caravans travel along map highways; pairwise trade below handles
+        # last-mile exchange and is attenuated on highway edges.
         self._step_caravans()
         self._dispatch_caravans(rng)
         self.route_edges = set()
@@ -831,7 +831,7 @@ class Sim:
                     if self.has_trade_pact(sa, sb):
                         tariff *= 0.50
                         tmult *= 1.20
-            # runtime-модифікатори торгівлі від politics/events (відсутні = 1.0)
+            # runtime trade modifiers from politics/events (default = 1.0)
             tmult *= self.state_mult(sa, "trade_mod", 1.0) * self.state_mult(sb, "trade_mod", 1.0)
             ekind = e.get("kind") or ("sea" if e.get("sea") else "trail")
             cond_k = 0.35 + 0.65 * clamp(_finite(e.get("condition"), 100.0) / 100.0, 0.0, 1.0)
@@ -875,7 +875,7 @@ class Sim:
                     md_price = md["price"]
                     src_sid = self.market_state[src]
                     for g, ps in ms["price"].items():
-                        # імпортоване цього місяця не можна перепродати в тому ж місяці
+                        # goods imported this month cannot be resold in the same month
                         if g in imp_src:
                             continue
                         avail = _finite(ms_stock.get(g, 0.0), 0.0)
@@ -888,20 +888,20 @@ class Sim:
                         margin = pd * one_minus_t - ps - cost
                         if margin <= 0.0:
                             continue
-                        # попит у кінці маршруту обмежує потік
+                        # demand at destination caps the flow
                         dem = md_want.get(g, 0.0)
                         dst_stk = md_stock.get(g, 0.0)
                         room = max(dem * 2.5 - dst_stk, dem * 0.3)
-                        # Модифікатори торгівлі (бум, контрабанда, ...) можуть давати
-                        # tmult > 1. Стеля 3.0 разом із лімітом 28% лишає обсяг
-                        # у межах реального запасу: 0.28 * 3 = 0.84 < 1.
+                        # Trade modifiers (boom, smuggling, ...) may give tmult > 1.
+                        # Cap 3.0 together with 28% limit keeps volume within
+                        # real stock: 0.28 * 3 = 0.84 < 1.
                         ps_safe = max(ps, 0.01)
                         qty = min(avail * 0.28, room if dem > 0.0 else avail * 0.05) * clamp(margin / ps_safe, 0.05, 1.0) * flow_mult
                         if capital_on:
                             qty = min(qty, budget_rem / ps_safe)
                         if qty <= 0.05:
                             continue
-                        # велика відстань не може з'їсти більше чверті вантажу
+                        # long distance cannot consume more than a quarter of cargo
                         loss = food_loss if is_food_map[g] else 0.01
                         ms_stock[g] = max(0.0, avail - qty)
                         md_stock[g] = dst_stk + qty * (1.0 - loss)
@@ -929,7 +929,7 @@ class Sim:
             smug_now = moved_edge if is_smuggling else 0.0
             e["smuggling_flow"] = round(0.7 * _finite(e.get("smuggling_flow"), 0.0) + 0.3 * smug_now, 2)
 
-    # ------------------------------------------------------------------ каравани
+    # ------------------------------------------------------------------ caravans
     def _caravan_hazard(self, ei, sea):
         trade_m = clamp(_finite(self.mm("edge", ei, "trade"), 1.0), 0.1, 2.0)
         hazard = 1.0 / trade_m
@@ -966,7 +966,7 @@ class Sim:
         m = self.markets[mid]
         m["stock"][g] = m["stock"].get(g, 0.0) + qty
         self.imported_this_tick[mid].add(g)
-        self.log("trade", f"Караван прибув у {m['uk']}: {self.goods[g].get('name', g)} ×{qty:.1f}.")
+        self.log("trade", f"Caravan arrived in {m['uk']}: {self.goods[g].get('name', g)} ×{qty:.1f}.")
         sd = self.market_state[mid]
         val = qty * _finite(caravan.get("unit_price"), 0.0)
         prof = qty * _finite(caravan.get("margin"), 0.0)
@@ -984,7 +984,7 @@ class Sim:
         self._drop_caravan(caravan)
 
     def _dump_caravan(self, caravan, mid):
-        """Війна/ембарго перекрили шлях — вантаж продається на поточному ринку."""
+        """War/embargo blocked the route — cargo is sold at the current market."""
         g, qty = caravan.get("good"), max(0.0, _finite(caravan.get("qty"), 0.0))
         if mid in self.markets and g in self.goods and qty > 0.0:
             m = self.markets[mid]
@@ -997,7 +997,7 @@ class Sim:
         self._drop_caravan(caravan)
 
     def _dump_caravan_safe(self, caravan, fallback=None):
-        """Повертає вантаж на поточний/початковий ринок, якщо маршрут зламано."""
+        """Return cargo to the current/origin market if the route broke."""
         mid = _as_int(caravan.get("at_market"), -1)
         if mid not in self.markets:
             mid = _as_int(caravan.get("origin_market"), -1)
@@ -1176,7 +1176,7 @@ class Sim:
         return (min(a, b), max(a, b)) in ally
 
     def trade_friction(self, a, b):
-        """Мито між державами або None, якщо торгівля заборонена (війна/ембарго)."""
+        """Tariff between states, or None if trade is forbidden (war/embargo)."""
         if self.at_war(a, b):
             return None
         if self.has_embargo(a, b) or self.mm("pair", (min(a, b), max(a, b)), "embargo") < 0.5:
@@ -1193,7 +1193,7 @@ class Sim:
             return False
         return (min(a, b), max(a, b)) in wset
 
-    # ------------------------------------------------------------------ споживання
+    # ------------------------------------------------------------------ consumption
     def consume(self, month, rng):
         cfg = self.w["config"]
         dpc = cfg["per_capita"]
@@ -1203,7 +1203,7 @@ class Sim:
         for mid, m in self.markets.items():
             stock, price = m["stock"], m["price"]
             want = m["want_now"] = m.get("want_now", {})
-            # м'яка еластичність попиту: дорожчий кошик -> менша душова норма
+            # soft demand elasticity: costlier basket -> smaller per-capita norm
             factors = {}
             for c in cats:
                 wsum = wtot = 0.0
@@ -1214,7 +1214,7 @@ class Sim:
                     wtot += wgt
                 idx = max(wsum / wtot, 1e-6) if wtot else 1.0
                 factors[c] = clamp(idx ** -elast_k, 0.55, 1.45) if elast_on else 1.0
-            # відсортовані пропозиції по категоріях
+            # sorted offers by category
             lists = {}
             for c in cats:
                 lst = []
@@ -1279,8 +1279,8 @@ class Sim:
                     bs[c] = 0.5 * bs.get(c, 1.0) + 0.5 * sat
                     self.acc["req"][sid][c] += need
                     self.acc["got"][sid][c] += got
-            # планова військова потреба (mil_k, через mil_demand_units) — лише ціновий сигнал;
-            # фактичне списання військових товарів робить politics.step_finance()
+            # planned military need (mil_k, via mil_demand_units) — price signal only;
+            # actual deduction of military goods is done in politics.step_finance()
             mil_goods = self.cat_goods.get("military", [])
             if mil_goods:
                 for sid, st in self.states.items():
@@ -1296,7 +1296,7 @@ class Sim:
                     for g in cheapest:
                         cv = max(self.goods[g]["cover"].get("military", 1.0), 1e-6)
                         want[g] = want.get(g, 0.0) + share / cv
-        # переносимо want_now → want (EMA); GM-попит додається один раз і не накопичується.
+        # carry want_now -> want (EMA); GM demand is added once and does not accumulate.
         for m in self.markets.values():
             wn = m.pop("want_now", {})
             for g, bias in (m.get("gm_want") or {}).items():
@@ -1306,7 +1306,7 @@ class Sim:
             for g in set(wn) | set(wk):
                 wk[g] = 0.6 * wk.get(g, 0.0) + 0.4 * wn.get(g, 0.0) if g in wn else 0.9 * wk[g]
 
-    # ------------------------------------------------------------------ ціни
+    # ------------------------------------------------------------------ prices
     def update_prices(self):
         good_spoil = self._good_spoil
         good_val = self._good_val
@@ -1338,7 +1338,7 @@ class Sim:
                 old = price.get(g, base)
                 price[g] = old + 0.35 * (newp - old)
 
-    # ------------------------------------------------------------------ населення та біженці
+    # ------------------------------------------------------------------ population & refugees
     def update_population(self, month, rng):
         cfg = self.w["config"]
         carry = max(1.01, float(self.cfg("carry_cap", 1.65)))
@@ -1377,7 +1377,7 @@ class Sim:
             b["rural"] = max(b["rural"], 50.0)
 
     def step_migration(self, rng=None):
-        """Потоки біженців уздовж торгових шляхів із зони облог/голоду до мирних міст."""
+        """Refugee flows along trade routes from siege/famine zones to peaceful cities."""
         rng = rng or self.rng
         flows = []
         if not self.markets or not self.edges:
@@ -1406,7 +1406,7 @@ class Sim:
             starving = _finite(st.get("food_sat"), 1.0) < 0.72
             if not (sieged or occ or starving):
                 continue
-            reason = "облога/окупація" if (sieged or occ) else "голод"
+            reason = "siege/occupation" if (sieged or occ) else "famine"
             rate = 0.015 if (sieged or occ) else 0.008
             tot_pop = _finite(sb.get("pop"), 0.0) + _finite(sb.get("rural"), 0.0)
             if tot_pop < 400.0:
@@ -1447,11 +1447,11 @@ class Sim:
         self.w["migration_flows"] = flows[-40:]
         if flows:
             top = max(flows, key=lambda x: x["people"])
-            self.log("migration", f"Біженці ({top['reason']}): ~{top['people']} жителів рушили з {top['from_uk']} до {top['to_uk']}.", sev=1)
+            self.log("migration", f"Refugees ({top['reason']}): ~{top['people']} residents fled from {top['from_uk']} to {top['to_uk']}.", sev=1)
         return flows
 
     def _step_party_income(self):
-        """Пасивний дохід від активів D&D-партії гравців на карті світу."""
+        """Passive income from player D&D party assets on the world map."""
         party = self.w.get("party")
         if not isinstance(party, dict):
             return
@@ -1475,7 +1475,7 @@ class Sim:
             total_inc += base_inc * mult
         if total_inc > 0:
             party["gold_zm"] = round(_finite(party.get("gold_zm"), 0.0) + total_inc, 2)
-            # Бонус репутації від власної таверни
+            # Reputation bonus from owning a tavern
             for a in assets:
                 if isinstance(a, dict) and a.get("kind") == "tavern" and (self.w.get("date") or {}).get("month") == 1:
                     b = self.burgs.get(a.get("burg_id"))
@@ -1484,7 +1484,7 @@ class Sim:
                         sk = str(b["state"])
                         rep_st[sk] = int(clamp(_finite(rep_st.get(sk), 0) + 2, -100, 100))
 
-    # ------------------------------------------------------------------ історія та літопис епох
+    # ------------------------------------------------------------------ history & era chronicle
     def record_history(self, chronicle=True):
         w = self.w
         h = w["history"]
@@ -1523,7 +1523,7 @@ class Sim:
             if d["month"] == 1 or important:
                 ch = w.setdefault("chronicle", [])
                 prov_owners = {str(pid): pr.get("occupied_by") or pr.get("state") for pid, pr in self.provinces.items()}
-                headline = important[-1]["text"] if important else f"Щорічний зріз світу ({date_str(w)})"
+                headline = important[-1]["text"] if important else f"Annual world snapshot ({date_str(w)})"
                 kind = important[-1].get("kind", "year") if important else "year"
                 ch.append(dict(
                     tick=t, y=d["year"], m=d["month"],
@@ -1537,7 +1537,7 @@ class Sim:
                     del ch[:len(ch) - 240]
 
     def price_index(self, cat, state=None):
-        """Середня ціна кошика категорії відносно базової, зважена за попитом і пропозицією."""
+        """Average basket price for a category relative to base, weighted by demand and supply."""
         ratios = []
         weights = []
         cgoods = self.cat_goods.get(cat, [])

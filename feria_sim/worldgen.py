@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Допис світу: перетворює сирий імпорт .map на повний ігровий `world`.
+"""World enrichment: turns a raw .map import into a complete playable `world`.
 
-Додає те, чого немає на карті: українські назви, правителів і риси, відносини
-між державами, війни, гільдії, найманців, калібрування економіки та казни.
+Adds everything missing from the map: localized names, rulers and traits,
+inter-state relations, wars, guilds, mercenaries, economy calibration, and treasuries.
 """
 import copy
 import json
@@ -14,13 +14,13 @@ import re
 from . import geography as GT, lore_data as LD
 from . import engine as E
 
-# Канонічні значення конфігурації живуть в engine.CONFIG_DEFAULTS, щоб Sim міг
-# підставляти їх для старих збережень; тут доступний той самий контракт.
+# Canonical config defaults live in engine.CONFIG_DEFAULTS so Sim can
+# fall back to them for legacy saves; the same contract is exposed here.
 CONFIG_DEFAULTS = E.CONFIG_DEFAULTS
 
 
 def _finite(value, default=None, lo=None, hi=None):
-    """Скінченне число з фолбеком (для content pack та інших недовірених даних)."""
+    """Finite number with fallback (for content pack and other untrusted data)."""
     try:
         v = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -34,17 +34,17 @@ def _finite(value, default=None, lo=None, hi=None):
     return v
 
 PREFIX_UK = [
-    ("Grand Duchy", "Велике герцогство"), ("Duchy", "Герцогство"), ("Kingdom", "Королівство"),
-    ("Principality", "Князівство"), ("Republic", "Республіка"), ("Empire", "Імперія"),
-    ("Theocracy", "Теократія"), ("Diocese", "Єпархія"), ("Protectorate", "Протекторат"),
-    ("Dominion", "Домініон"), ("Heptarchy", "Гептархія"), ("Marches", "Марка"),
-    ("Church", "Церква"), ("Cult", "Культ"), ("Union", "Союз"), ("Canton", "Кантон"),
+    ("Grand Duchy", "Grand Duchy"), ("Duchy", "Duchy"), ("Kingdom", "Kingdom"),
+    ("Principality", "Principality"), ("Republic", "Republic"), ("Empire", "Empire"),
+    ("Theocracy", "Theocracy"), ("Diocese", "Diocese"), ("Protectorate", "Protectorate"),
+    ("Dominion", "Dominion"), ("Heptarchy", "Heptarchy"), ("Marches", "Marches"),
+    ("Church", "Church"), ("Cult", "Cult"), ("Union", "Union"), ("Canton", "Canton"),
 ]
 RULER_TITLE = {
-    "Королівство": "Король", "Герцогство": "Герцог", "Велике герцогство": "Великий герцог",
-    "Князівство": "Князь", "Республіка": "Голова Ради", "Імперія": "Імператор", "Теократія": "Верховний ієрарх",
-    "Єпархія": "Єпископ", "Протекторат": "Протектор", "Домініон": "Лорд-володар", "Гептархія": "Голова Гептархії",
-    "Марка": "Маркграф", "Церква": "Прелат", "Культ": "Верховний жрець", "Союз": "Голова Союзу",
+    "Kingdom": "King", "Duchy": "Duke", "Grand Duchy": "Grand Duke",
+    "Principality": "Prince", "Republic": "Council Chair", "Empire": "Emperor", "Theocracy": "High Hierarch",
+    "Diocese": "Bishop", "Protectorate": "Protector", "Dominion": "Lord Paramount", "Heptarchy": "Heptarch",
+    "Marches": "Margrave", "Church": "Prelate", "Cult": "High Priest", "Union": "Union Chair",
 }
 
 
@@ -52,11 +52,11 @@ def _prefix(full_name):
     for en, uk in PREFIX_UK:
         if en in full_name:
             return uk
-    return "Держава"
+    return "State"
 
 
 def _gids(*names):
-    """Стабільні ID товарів за назвою; невідомі назви тихо пропускаємо."""
+    """Stable good IDs by name; unknown names are silently skipped."""
     table = getattr(LD, "GOOD_IDS", {})
     out = []
     for name in names:
@@ -67,22 +67,22 @@ def _gids(*names):
 
 
 def _generate_generic_orgs(w, rng):
-    """Генерує гільдії, найманців і ордени для довільної карти з Azgaar."""
+    """Generate guilds, mercenaries, and orders for an arbitrary Azgaar map."""
     burgs = sorted(w["burgs"].values(), key=lambda b: -b["pop"])
     states = sorted(w["states"].values(), key=lambda s: -(s["urban_k"] + s["rural_k"]))
     templates = [
-        ("g_iron", "Гільдія гірників і ковалів", "craft",
-         _gids("iron", "coal", "tools", "arms"), "Видобуток заліза, вугілля та кузня."),
-        ("g_grain", "Торговий союз землеробів", "food",
-         _gids("grain", "cattle", "cheese", "beer"), "Постачання зерна, худоби та харчів."),
-        ("g_sea", "Ліга морських купців", "maritime",
-         _gids("sails", "ships", "rope", "spices"), "Морська торгівля, верфі та прянощі.", True),
-        ("g_cloth", "Цех ткачів і кравців", "craft",
-         _gids("leather", "cloth", "garments", "boots"), "Виробництво сукна, одягу та взуття."),
-        ("g_bank", "Міняйли та ювеліри", "finance",
-         _gids("silver", "gold", "coins", "jewelry"), "Карбування монет і банківські векселі."),
-        ("g_alch", "Колегія алхіміків і книгарів", "arcane",
-         _gids("saltpeter", "paper", "ink", "books", "gunpowder"), "Книги, чорнила, скло та селітра."),
+        ("g_iron", "Miners & Smiths Guild", "craft",
+         _gids("iron", "coal", "tools", "arms"), "Iron mining, coal, and smithing."),
+        ("g_grain", "Agrarian Trade Union", "food",
+         _gids("grain", "cattle", "cheese", "beer"), "Supply of grain, cattle, and provisions."),
+        ("g_sea", "Maritime Merchants League", "maritime",
+         _gids("sails", "ships", "rope", "spices"), "Sea trade, shipyards, and spices.", True),
+        ("g_cloth", "Weavers & Tailors Guild", "craft",
+         _gids("leather", "cloth", "garments", "boots"), "Production of cloth, garments, and boots."),
+        ("g_bank", "Moneychangers & Jewelers", "finance",
+         _gids("silver", "gold", "coins", "jewelry"), "Coin minting and bank bills."),
+        ("g_alch", "Collegium of Alchemists & Scribes", "arcane",
+         _gids("saltpeter", "paper", "ink", "books", "gunpowder"), "Books, ink, glass, and saltpeter."),
     ]
     guilds = []
     ports = [b for b in burgs if b["port"]]
@@ -101,7 +101,7 @@ def _generate_generic_orgs(w, rng):
             power=0.5, note=tpl[4], rep={},
         ))
     mercs = []
-    merc_names = ["Вільний загін «Залізні списи»", "Сотня Блукаючого Меча", "Чорні Арбалетники", "Золота Компанія"]
+    merc_names = ["Iron Spears Free Company", "Wandering Sword Hundred", "Black Crossbowmen", "Golden Company"]
     for i, st in enumerate(states[:4]):
         mercs.append(dict(
             id=f"merc_{i}", name=merc_names[i % len(merc_names)] + f" ({st['uk']})",
@@ -112,7 +112,7 @@ def _generate_generic_orgs(w, rng):
     theo = [s for s in states if s["form"] in ("Theocracy", "Diocese", "Church")] or states[:2]
     for i, st in enumerate(theo[:3]):
         orders.append(dict(
-            id=f"ord_{i}", name=f"Орден Вартових ({st['uk']})", state=st["id"],
+            id=f"ord_{i}", name=f"Order of Sentinels ({st['uk']})", state=st["id"],
             strength=rng.randint(500, 950), unit="cavalry",
         ))
     return guilds, mercs, orders
@@ -142,7 +142,7 @@ SPECIAL_GOODS_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "special_goods.json"
 )
 
-# Дозволені ключі config з діапазонами (невідомі ключі ігноруються).
+# Allowed config keys with ranges (unknown keys are ignored).
 _CONTENT_CONFIG_RANGES = {
     "price_elasticity": (0.0, 2.0),
     "carry_cap": (1.01, 10.0),
@@ -179,7 +179,7 @@ _CONTENT_GOOD_KEYS = frozenset((
 
 
 def _coerce_pack_config(key, val, current):
-    """Повертає валідне значення для відомого ключа або поточне (фолбек)."""
+    """Return a valid value for a known key or current (fallback)."""
     if key in _CONTENT_CONFIG_BOOLS:
         if isinstance(val, bool):
             return val
@@ -207,10 +207,10 @@ def _coerce_pack_config(key, val, current):
 
 
 def _load_content_pack():
-    """Необов'язковий content pack: читає <repo>/data/content_pack.json, якщо він є.
+    """Optional content pack: reads <repo>/data/content_pack.json if present.
 
-    Файл може містити ``config`` (перевизначення ключів world.config), ``goods``
-    (за ID товару) та ``event_weights`` (ваги подій за ключем). Усе інше ігнорується.
+    File may contain ``config`` (world.config overrides), ``goods`` (by good ID),
+    and ``event_weights`` (event weights by key). Everything else is ignored.
     """
     if not os.path.isfile(CONTENT_PACK_PATH):
         return {}
@@ -223,10 +223,10 @@ def _load_content_pack():
 
 
 def _apply_content_pack(w):
-    """Застосовує content pack до світу; викликається до ініціалізації ринків.
+    """Apply content pack to world; called before market initialization.
 
-    Контракт навмисно вузький: лише відомі ключі config, ваги подій із EVENT_TABLE
-    та перевизначення вже існуючих товарів із перевіреними полями.
+    Contract is intentionally narrow: only known config keys, EVENT_TABLE
+    event weights, and overrides of existing goods with validated fields.
     """
     pack = _load_content_pack()
     if not isinstance(pack, dict):
@@ -237,7 +237,7 @@ def _apply_content_pack(w):
         for key, val in over.items():
             current = cfg.get(key, CONFIG_DEFAULTS.get(key))
             cfg[key] = _coerce_pack_config(key, val, current)
-    # Ваги подій: базові з EVENT_TABLE + перевизначення з паку (events.py читає cfg["event_weights"]).
+    # Event weights: base from EVENT_TABLE + pack overrides (events.py reads cfg["event_weights"]).
     weights = {}
     for key, spec in LD.EVENT_TABLE.items():
         base = spec.get("weight", 1.0) if isinstance(spec, dict) else 1.0
@@ -251,7 +251,7 @@ def _apply_content_pack(w):
             if v is not None:
                 weights[key] = v
     cfg["event_weights"] = weights
-    # Перевизначення товарів за ID (тільки для вже існуючих товарів).
+    # Good overrides by ID (only for existing goods).
     goods = w.get("goods")
     goods_over = pack.get("goods")
     if not isinstance(goods, dict) or not isinstance(goods_over, dict):
@@ -338,7 +338,7 @@ def _apply_content_pack(w):
 
 
 def _load_special_goods():
-    """Читає каталог регіональних товарів; недовірені дані відсіюються нижче."""
+    """Read regional goods catalog; untrusted entries are filtered below."""
     if not os.path.isfile(SPECIAL_GOODS_PATH):
         return []
     try:
@@ -353,7 +353,7 @@ def _load_special_goods():
 
 
 def _special_origin_match(origin, mg):
-    """Перевіряє регіональні умови; для старих сейвів біом може бути None."""
+    """Validate regional conditions; for legacy saves, biome may be None."""
     if not isinstance(origin, dict):
         return True
     bands = origin.get("bands")
@@ -372,7 +372,7 @@ def _special_origin_match(origin, mg):
 
 
 def _apply_special_goods(w):
-    """Додає спецтовари й частково конвертує базову сировину в кожному місті."""
+    """Add special goods and partially convert base raw goods in each city."""
     cfg = w.get("config") if isinstance(w.get("config"), dict) else {}
     if not bool(cfg.get("special_goods_enabled", True)):
         return
@@ -408,9 +408,9 @@ def _apply_special_goods(w):
         tags = [str(t) for t in tags] if isinstance(tags, (list, tuple)) else []
         if "specialty" not in tags:
             tags.append("specialty")
-        # Корисність specialty має дорівнювати корисності витісненої сировини:
-        # q_spec = q_base / value_mult, отже cover = base_cover * value_mult.
-        # Каталог cover лишається документацією; фактичне значення беремо з базового товару.
+        # Specialty utility must match the utility of displaced raw goods:
+        # q_spec = q_base / value_mult, so cover = base_cover * value_mult.
+        # Catalog cover remains documentation; actual value comes from the base good.
         base_cover = goods[base].get("cover") if isinstance(goods[base].get("cover"), dict) else {}
         cover = {}
         for cat, amount in base_cover.items():
@@ -480,21 +480,21 @@ def _make_province_lore(w, p, p_burgs):
     top_craft = [LD.good_uk(g, goods) for g, _ in sorted(craft_tot.items(), key=lambda x: -x[1])[:2]]
     parts = []
     if top_raw:
-        parts.append("Сировина: " + ", ".join(top_raw))
+        parts.append("Raw: " + ", ".join(top_raw))
     if top_craft:
-        parts.append("Ремесла: " + ", ".join(top_craft))
-    specialty = " · ".join(parts) if parts else "Змішане господарство"
+        parts.append("Crafts: " + ", ".join(top_craft))
+    specialty = " · ".join(parts) if parts else "Mixed Economy"
     feats = []
     if ports:
-        feats.append("приморська торгівля" if ports == 1 else "мережа портів")
+        feats.append("maritime trade" if ports == 1 else "port network")
     if walls:
-        feats.append("укріплені рубежі")
+        feats.append("fortified borders")
     if temples:
-        feats.append("шановані храми")
+        feats.append("revered temples")
     cb = w["burgs"][p["burg"]]
-    lore = f"Адміністративний центр — {cb['uk']}. Головний промисел: {specialty}."
+    lore = f"Administrative hub — {cb['uk']}. Main industry: {specialty}."
     if feats:
-        lore += " Особливості краю: " + ", ".join(feats) + "."
+        lore += " Regional traits: " + ", ".join(feats) + "."
     return specialty, lore
 
 
@@ -502,7 +502,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
     rng = random.Random(seed)
     overrides = overrides or {}
     w = imp
-    # Спільний контракт конфігурації +(map-specific) значення.
+    # Shared config contract + (map-specific) values.
     w["config"] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in E.CONFIG_DEFAULTS.items()}
     w["config"].update(dict(
         per_capita={"food": 10.0, "utilities": 4.0, "construction": 1.5, "luxury": 0.8},
@@ -520,7 +520,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
     is_feria = (world_name == "Feria") or (matched_known >= 3)
     ov_states, ov_burgs, ov_provs = _resolve_overrides(overrides, world_name, is_feria)
 
-    # ---- міста
+    # ---- cities
     for b in w["burgs"].values():
         ov_b = ov_burgs.get(str(b["id"]))
         ov_b_uk = ov_b.get("uk") if isinstance(ov_b, dict) else ov_b
@@ -549,7 +549,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
         for g in w["goods"]:
             m["stock"].setdefault(g, 0.0)
             m["price"].setdefault(g, w["goods"][g]["value"])
-    # ---- держави
+    # ---- states
     for sid, st in w["states"].items():
         known = LD.KNOWN_STATES.get(st["name"], {}) if is_feria else {}
         ov_s = ov_states.get(str(sid))
@@ -558,11 +558,11 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
         st["uk"] = ov_s_dict.get("uk") or known.get("uk") or f"{pref} {LD.translit(st['name'])}"
         st["prefix_uk"] = pref
         if is_feria:
-            st["continent"] = known.get("cont") or ("Кірос" if st.get("landmass") in LD.KIROS_LANDMASSES else "Турс")
+            st["continent"] = known.get("cont") or ("Kiros" if st.get("landmass") in LD.KIROS_LANDMASSES else "Turs")
         else:
-            st["continent"] = LD.translit(st["landmass"]) if st.get("landmass") else "Материк"
+            st["continent"] = LD.translit(st["landmass"]) if st.get("landmass") else "Continent"
         st["known"] = bool(known)
-        st["coins"] = ov_s_dict.get("coins") or known.get("coins") or "Золота корона"
+        st["coins"] = ov_s_dict.get("coins") or known.get("coins") or "Gold Crown"
         st["gov_text"] = ov_s_dict.get("gov") or known.get("gov") or st["form"]
         st["lore"] = ov_s_dict["lore"] if "lore" in ov_s_dict else known.get("note", "")
         cult = cultures[st["culture"]]["name"] if st["culture"] in cultures else "Wildlands"
@@ -576,7 +576,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
             collective = _g == "collective"
         else:
             rname = _make_name(rng, cult)
-            rname = f"{RULER_TITLE.get(pref, 'Правитель')} {rname}"
+            rname = f"{RULER_TITLE.get(pref, 'Ruler')} {rname}"
             collective = False
         pool = [t for t in LD.RANDOM_TRAIT_POOL if t not in traits]
         while len(traits) < 2:
@@ -588,10 +588,10 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
             st["ruler"]["heir"] = None
             st["ruler"]["consort_state"] = None
         else:
-            st["ruler"]["dynasty"] = f"Дім {rname.split()[-1]}" if rname else f"Дім {st['uk']}"
+            st["ruler"]["dynasty"] = f"House {rname.split()[-1]}" if rname else f"House {st['uk']}"
             st["ruler"]["consort_state"] = None
             if rng.random() < 0.82:
-                title_h = rname.split()[0] if rname else "Спадкоємець"
+                title_h = rname.split()[0] if rname else "Heir"
                 r_age = st["ruler"]["age"] or 38
                 st["ruler"]["heir"] = dict(
                     name=f"{title_h} {_make_name(rng, cult)}",
@@ -618,12 +618,12 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
         st["mercs"] = []
         st["religion_name"] = w["religions"].get(st["religion"], {}).get("name", "—")
         st["culture_name"] = cult
-    # ---- провінції, геральдика та намісники
+    # ---- provinces, heraldry, and governors
     gov_pool = list(LD.GOVERNOR_TRAITS)
     for pid, p in w.get("provinces", {}).items():
         ov_p = ov_provs.get(str(pid))
         ov_p_dict = ov_p if isinstance(ov_p, dict) else ({"uk": ov_p} if ov_p else {})
-        form_uk = LD.PROVINCE_FORM_UK.get(p.get("form") or "", "Провінція")
+        form_uk = LD.PROVINCE_FORM_UK.get(p.get("form") or "", "Province")
         raw_uk = LD.translit(p["name"])
         p["form_uk"] = form_uk
         p["uk"] = ov_p_dict.get("uk") or (f"{form_uk} {raw_uk}" if not raw_uk.lower().startswith(form_uk.lower()) else raw_uk)
@@ -638,7 +638,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
         p["lore"] = ov_p_dict["lore"] if "lore" in ov_p_dict else lore_text
         cb = w["burgs"][p["burg"]]
         cult_p = cultures.get(cb.get("culture"), {}).get("name", w["states"][p["state"]]["culture_name"])
-        title = LD.GOVERNOR_TITLE.get(form_uk, "Намісник")
+        title = LD.GOVERNOR_TITLE.get(form_uk, "Governor")
         gname = ov_p_dict.get("governor") or f"{title} {_make_name(rng, cult_p)}"
         loy = float(ov_p_dict["loyalty"]) if ov_p_dict.get("loyalty") not in (None, "") else round(rng.uniform(65, 92), 1)
         p["governor"] = dict(
@@ -647,7 +647,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
             traits=rng.sample(gov_pool, 2),
             loyalty=loy,
         )
-    # ---- відносини
+    # ---- relations
     rel = {}
     vassals = []
     ids = sorted(w["states"])
@@ -669,7 +669,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
             rel.setdefault(a, {})[b] = sc
     w["relations"] = rel
     w["vassals"] = vassals
-    # ---- війни
+    # ---- wars
     map_yr = _finite(w["meta"].get("map_year"), 0, -100000, 100000)
     map_yr = int(map_yr)
     if is_feria:
@@ -693,7 +693,7 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
     w["wars"] = wars
     w["war_history"] = hist
     w["war_pairs"] = []
-    # ---- гільдії, найманці, ордени, похід
+    # ---- guilds, mercenaries, orders, crusade
     if is_feria:
         by_name = {}
         for b in w["burgs"].values():
@@ -726,9 +726,9 @@ def build_world(imp, seed=1, overrides=None, start_year=None, era=None):
                             fleet=0.0, supplies=0.0, progress=0.0, result=None)
     else:
         w["guilds"], w["mercs"], w["orders"] = _generate_generic_orgs(w, rng)
-        w["crusade"] = dict(name="Похід (неактивно для цієї карти)", phase="inactive", start_tick=999999,
+        w["crusade"] = dict(name="Crusade (inactive for this map)", phase="inactive", start_tick=999999,
                             sponsors=[], fleet=0.0, supplies=0.0, progress=0.0, result=None)
-    # ---- службові структури
+    # ---- runtime structures
     w["date"] = dict(year=start_year, month=1)
     w["mods"] = []
     w["journal"] = []
@@ -750,15 +750,15 @@ def _make_name(rng, cult):
 
 
 # ---------------------------------------------------------------------------
-# Калібрування економіки
+# Economy calibration
 # ---------------------------------------------------------------------------
 def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
-    """Внутрішня калібрування на тимчасовій копії світу (див. ``calibrate``)."""
+    """Internal calibration on a temporary world copy (see ``calibrate``)."""
     w = sim.w
     cfg = w["config"]
     orig_date = dict(w["date"])
     orig_capital = {mid: m.get("capital", 0.0) for mid, m in sim.markets.items()}
-    # калібрування не повинно залишати сліди у службових структурах світу
+    # calibration must not leave traces in world runtime structures
     orig_mods = list(w.get("mods", []))
     orig_journal = list(w.get("journal", []))
     orig_new_journal = list(w.get("_new_journal", []))
@@ -768,7 +768,7 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
     orig_factions = list(w.get("factions", []))
     orig_migration = list(w.get("migration_flows", []))
     orig_pacts = list(w.get("pacts", []))
-    # 1) початкові душові норми з потенційної пропозиції сировини
+    # 1) initial per-capita norms from potential raw supply
     pop_k = sum(b["pop"] + b["rural"] for b in sim.burgs.values()) / 1000.0
     sup = {c: 0.0 for c in LD.CATEGORIES}
     for b in sim.burgs.values():
@@ -777,7 +777,7 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
                 sup[c] = sup.get(c, 0.0) + u * cv
     for c in ("food", "utilities", "construction", "luxury"):
         cfg["per_capita"][c] = sup[c] * LD.CAL_TARGET[c] / pop_k * (1.0 if c == "food" else 0.7)
-    # 2) масштаб ремесла: ≈15 % вартості сировини, але не більше 70 % доступної сировини по кожному ресурсу
+    # 2) craft scale: ~15% of raw value, capped at 70% of available raw supply per resource
     raw_tot = {}
     craft_in_1x = {}
     for b in sim.burgs.values():
@@ -796,13 +796,13 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
             scale = min(scale, 0.70 * raw_tot[g] / req1)
     cfg["craft_scale"] = max(scale, 0.5)
     log(f"[calib] raw_val={raw_val:,.0f} craft_scale={cfg['craft_scale']:.2f} per_capita={ {k: round(v,2) for k,v in cfg['per_capita'].items()} }")
-    # 3) ітерації прогріву без політики/подій: підганяємо душові норми під цінові індекси
+    # 3) warmup iterations without politics/events: tune per-capita norms to price indices
     cats = ("food", "utilities", "construction", "luxury")
     for it in range(warm_iters):
         tot_req = {c: 0.0 for c in cats}
         tot_got = {c: 0.0 for c in cats}
         for _ in range(months_per):
-            # календар реально йде вперед: RNG і сезонність змінюються від місяця до місяця
+            # calendar actually advances: RNG and seasonality shift from month to month
             sim.tick(politics=False, events=False, advance=True, finance=False)
             for sid in sim.acc["req"]:
                 for c in cats:
@@ -825,7 +825,7 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
         log(f"[calib] iter {it + 1}: " + "; ".join(msg))
         if done:
             break
-    # 4) фінанси: податок і утримання армії
+    # 4) finances: taxes and army upkeep
     gdp = {s: 0.0 for s in sim.states}
     cons = {s: 0.0 for s in sim.states}
     for _ in range(3):
@@ -849,8 +849,8 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
         ratio = st["treasury_map"] / max(st["poll_tax"] * pop / 1000.0, 1e-9)
         st["treasury"] = rev * 12.0 * E.clamp(ratio, 0.25, 2.5)
         st["pop_cache"] = pop
-    log("[calib] фінанси: poll_k={:.3f}".format(cfg["poll_k"]))
-    # повертаємо капітали, дату й службові структури: калібрування не має забруднювати світ
+    log("[calib] finances: poll_k={:.3f}".format(cfg["poll_k"]))
+    # restore capitals, date, and runtime structures: calibration must not pollute the world
     for mid, m in sim.markets.items():
         cap = orig_capital.get(mid, 0.0)
         if cap <= 0:
@@ -873,18 +873,18 @@ def _calibrate_in_place(sim, log=print, warm_iters=30, months_per=3):
 
 
 def calibrate(sim, log=print, warm_iters=30, months_per=3):
-    """Калібрує економіку, не змінюючи стан гри окрім калібрувальних констант.
+    """Calibrate economy without mutating game state except calibration constants.
 
-    Прогрів тикає симуляцію, тому працюємо на глибокій копії світу й переносимо
-    назад лише ``config`` та фінансові похідні держав. Повторний виклик дає той
-    самий результат (ідемпотентність).
+    Warmup ticks the simulation, so we operate on a deep copy of the world and
+    copy back only ``config`` and derived state finances. Repeated calls yield
+    the exact same result (idempotence).
     """
     original = sim.w
     work = copy.deepcopy(original)
     sim.w = work
     sim.build_runtime()
-    # Прогів починається з канонічного порожнього ринку: це робить повторний
-    # виклик ідемпотентним навіть після того, як перший калібрував запаси.
+    # Warmup starts from a canonical empty market: this makes repeated calls
+    # idempotent even after the first call calibrated stocks.
     for m in sim.markets.values():
         m["stock"] = {g: 0.0 for g in sim.goods}
         m["price"] = {g: sim.goods[g]["value"] for g in sim.goods}
@@ -901,8 +901,8 @@ def calibrate(sim, log=print, warm_iters=30, months_per=3):
             if isinstance(st, dict):
                 outputs[sid] = {k: copy.deepcopy(st[k])
                                 for k in ("rev0", "army_cost", "treasury", "pop_cache") if k in st}
-        # Запаси, набрані під час прогріву, є частиною початкової економіки:
-        # без них ринки стартують порожніми й торгівля/крамниці не працюють.
+        # Stocks accumulated during warmup are part of the initial economy:
+        # without them markets start empty and trade/shops cannot function.
         stocks = {mid: copy.deepcopy(m.get("stock", {})) for mid, m in sim.markets.items()}
     finally:
         sim.w = original

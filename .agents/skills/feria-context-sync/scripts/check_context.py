@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Швидка звірка фактичного стану Feria-Sim проти AGENTS.md і docs/AI_CONTEXT.md."""
+"""Quick verification of the actual state of Feria-Sim against AGENTS.md and docs/AI_CONTEXT.md."""
 import ast
 import os
 import re

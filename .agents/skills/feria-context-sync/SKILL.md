@@ -7,14 +7,14 @@ description: >-
 
 # Feria Context Sync
 
-Підтримує синхронність документації проєкту (`AGENTS.md`, `docs/AI_CONTEXT.md`, `README.md`) із фактичним кодом, тестами, маршрутами API та CLI-командами.
+Keeps project documentation (`AGENTS.md`, `docs/AI_CONTEXT.md`, `README.md`) synchronized with the actual code, tests, API routes, and CLI commands.
 
-## Кроки перевірки й оновлення
+## Verification and Update Steps
 
-1. Запустити скрипт звірки з кореня репозиторію `Feria-Sim`:
+1. Run the verification script from the `Feria-Sim` repository root:
    ```powershell
    python .agents/skills/feria-context-sync/scripts/check_context.py
    ```
-2. Порівняти вивід скрипта (кількість тестів, `CONFIG_DEFAULTS`, HTTP-ендпоїнти в `web.py`, CLI-команди в `cli.py`, поточний git-коміт) із розділами у `AGENTS.md` та `docs/AI_CONTEXT.md`.
-3. Оновити таблиці модулів/API/CLI/конфігів та рядок `Останнє оновлення контексту` у `docs/AI_CONTEXT.md`, якщо є розбіжності.
-4. Переконатися, що тести проходять (`python -m unittest discover -s tests -v`).
+2. Compare the script output (test count, `CONFIG_DEFAULTS`, HTTP endpoints in `web.py`, CLI commands in `cli.py`, current git commit) with the sections in `AGENTS.md` and `docs/AI_CONTEXT.md`.
+3. Update the module/API/CLI/config tables and the `Last context update` line in `docs/AI_CONTEXT.md` if there are discrepancies.
+4. Ensure tests pass (`python -m unittest discover -s tests -v`).

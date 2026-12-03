@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Бенчмарк ключових етапів Feria-Sim: I/O, Sim.tick(), SVG/geo та короткий баланс-прогін."""
+"""Benchmark of key Feria-Sim stages: I/O, Sim.tick(), SVG/geo, and a short balance run."""
 import os
 import random
 import sys
@@ -15,7 +15,7 @@ def main():
     from feria_sim import engine as E, events as EV, politics as PO
     wpath = os.path.join(ROOT, "save", "world.json")
     if not os.path.isfile(wpath):
-        print("save/world.json не знайдено — спершу виконайте `python -m feria_sim init`.")
+        print("save/world.json not found — run `python -m feria_sim init` first.")
         return
 
     t0 = time.perf_counter()

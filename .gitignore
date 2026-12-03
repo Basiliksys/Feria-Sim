@@ -6,11 +6,11 @@ __pycache__/
 .venv/
 venv/
 
-# Симуляція та тимчасові збереження (генеруються локально через `init` / `serve`)
+# Simulation and temporary saves (generated locally via `init` / `serve`)
 save/
 *.tmp
 
-# Тести / IDE / ОС / секрети
+# Tests / IDE / OS / secrets
 .pytest_cache/
 .ruff_cache/
 .vscode/

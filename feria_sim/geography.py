@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Похідна географія світу: біоми, кліматичні пояси, риси й регіони.
+"""Derived world geography: biomes, climate bands, features, and regions.
 
-Модуль навмисно не зберігає масив клітинок: у сейв пишеться лише компактна
-агрегація на рівні ринку й провінції. Джерело — ``.map`` (біом/ринок клітинок,
-coordinates, провінції, порти/річки), а для старих сейвів — наявні ``meta``
-і ``burgs``.
+This module intentionally does not store the cells array: only a compact
+aggregation at the market and province level is written to the save. The source
+is ``.map`` (cell biome/market, coordinates, provinces, ports/rivers), and for
+legacy saves — the existing ``meta`` and ``burgs``.
 """
 import collections
 import math
@@ -31,7 +31,7 @@ def _as_int(value, default=0, lo=None, hi=None):
 
 
 def lat_band(lat):
-    """Кліматичний пояс за абсолютною широтою."""
+    """Climate band by absolute latitude."""
     a = abs(_num(lat, 0.0, -90.0, 90.0))
     if a >= 60.0:
         return "polar"
@@ -43,7 +43,7 @@ def lat_band(lat):
 
 
 def _dominant(counter, default=None):
-    """Найчастіше значення; тайбрейк — стабільний сортований порядок."""
+    """Most frequent value; tie-breaker is stable sorted order."""
     if not counter:
         return default
     return sorted(counter.items(), key=lambda kv: (-kv[1], str(kv[0])))[0][0]
@@ -91,7 +91,7 @@ def _normalize_features(features):
 
 
 def build_geography(w, c_biome=None, c_market=None, biomes=None, features=None):
-    """Будує ``world["geography"]``; повертає той самий словник."""
+    """Builds ``world["geography"]``; returns the same dict."""
     meta = w.get("meta") if isinstance(w.get("meta"), dict) else {}
     markets = w.get("markets") if isinstance(w.get("markets"), dict) else {}
     burgs = w.get("burgs") if isinstance(w.get("burgs"), dict) else {}
@@ -100,7 +100,7 @@ def build_geography(w, c_biome=None, c_market=None, biomes=None, features=None):
     bio = _normalize_biomes(biomes if biomes is not None else w.get("biomes"))
     feats = _normalize_features(features if features is not None else w.get("features"))
 
-    # Домінуючий біом для кожного ринку — з клітинок карти, без збереження самих клітинок.
+    # Dominant biome for each market — from map cells, without storing the cells themselves.
     cell_counts = collections.defaultdict(collections.Counter)
     if isinstance(c_biome, (list, tuple)) and isinstance(c_market, (list, tuple)):
         for i in range(min(len(c_biome), len(c_market))):
@@ -172,7 +172,7 @@ def build_geography(w, c_biome=None, c_market=None, biomes=None, features=None):
 
 
 def ensure_geography(w):
-    """Гарантує наявність географії; старі/пошкоджені сейви добудовуються з meta/burgs."""
+    """Ensures geography is present; legacy/corrupted saves are rebuilt from meta/burgs."""
     g = w.get("geography")
     ok = isinstance(g, dict) and isinstance(g.get("market_geo"), dict) \
         and isinstance(g.get("regions"), dict) and bool(g["market_geo"])
@@ -183,7 +183,7 @@ def ensure_geography(w):
                 ok = False
                 break
     if ok and isinstance(w.get("provinces"), dict) and w["provinces"] and not g["regions"]:
-        # Старий сейв міг зберегти географію до появи провінцій.
+        # Legacy save might have stored geography before provinces existed.
         ok = False
     if ok:
         for rid, r in g["regions"].items():
@@ -197,7 +197,7 @@ def ensure_geography(w):
             if not ok:
                 break
     if ok:
-        # Старі версії регіонів можуть не мати specialties — додаємо порожній список.
+        # Older region versions may lack specialties — add an empty list.
         for r in g["regions"].values():
             r.setdefault("specialties", [])
             r.setdefault("signature", [])
@@ -208,6 +208,6 @@ def ensure_geography(w):
 
 
 def market_geo(sim, mid):
-    """Зручний доступ з Sim: ``sim.geography['market_geo'][mid]``."""
+    """Convenient access from Sim: ``sim.geography['market_geo'][mid]``."""
     geo = getattr(sim, "geography", None) or ensure_geography(sim.w)
     return (geo.get("market_geo") or {}).get(mid, {})

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Прикладні інструменти для Майстра гри (D&D 5e): роздрібні ціни, маршрути подорожі, квестові гачки."""
+"""Practical GM tools (D&D 5e): retail prices, travel routes, and quest hooks."""
 import hashlib
 import heapq
 import math
@@ -11,7 +11,7 @@ from . import lore_data as LD
 from . import engine as E
 from . import politics as PO
 
-COIN_NAMES = [("пм", 1_000_000), ("зм", 10_000), ("см", 100), ("мм", 1)]
+COIN_NAMES = [("pp", 1_000_000), ("gp", 10_000), ("sp", 100), ("cp", 1)]
 
 # Stable ids from goods_default.json. LD.GOOD_IDS wins when the core workstream
 # has installed it; the local table keeps D&D tools working on older saves.
@@ -50,71 +50,71 @@ def _gid(name, fallback=None):
     return int(_FALLBACK_GOOD_IDS.get(name, 0))
 
 RETAIL_CATEGORIES = [
-    "Таверна та їжа",
-    "Спорядження й побут",
-    "Зброя та обладунки",
-    "Транспорт і тварини",
-    "Послуги та магія",
+    "Tavern & Food",
+    "Gear & Supplies",
+    "Weapons & Armor",
+    "Transport & Mounts",
+    "Services & Magic",
 ]
 
 RETAIL_CATALOG = [
-    # Таверна та їжа
-    dict(id="ale_mug", name="Кухоль елю", cat="Таверна та їжа", base_mm=400, weights={_gid("beer"): 0.7, _gid("grain"): 0.3}, rust=False, units=1),
-    dict(id="wine_flask", name="Фляга вина", cat="Таверна та їжа", base_mm=2500, weights={_gid("wine"): 1.0}, rust=False, units=1),
-    dict(id="inn_poor", name="Таверна: бідний обід і нічліг", cat="Таверна та їжа", base_mm=600, weights={_gid("grain"): 0.7, _gid("coal"): 0.3}, rust=False, units=1),
-    dict(id="inn_modest", name="Таверна: скромний постій", cat="Таверна та їжа", base_mm=2000, weights={_gid("grain"): 0.4, _gid("cattle"): 0.3, _gid("beer"): 0.3}, rust=False, units=1),
-    dict(id="inn_comf", name="Таверна: комфортний постій", cat="Таверна та їжа", base_mm=8000, weights={_gid("cattle"): 0.4, _gid("cheese"): 0.3, _gid("wine"): 0.3}, rust=False, units=1),
-    dict(id="inn_wealthy", name="Таверна: багатий постій", cat="Таверна та їжа", base_mm=25000, weights={_gid("wine"): 0.4, _gid("spices"): 0.3, _gid("jewelry"): 0.3}, rust=False, units=1),
-    dict(id="rations", name="Дорожній пайок (1 день)", cat="Таверна та їжа", base_mm=1500, weights={_gid("preserved_food"): 0.6, _gid("grain"): 0.4}, rust=False, units=1),
-    # Спорядження й побут
-    dict(id="torch_bundle", name="Факел (в'язка 5 шт.)", cat="Спорядження й побут", base_mm=100, weights={_gid("wood"): 0.6, _gid("tar"): 0.4}, rust=False, units=5),
-    dict(id="lamp_oil", name="Олія для ліхтаря (фляга)", cat="Спорядження й побут", base_mm=500, weights={_gid("oil"): 0.6, _gid("whales"): 0.4}, rust=False, units=1),
-    dict(id="rope_50", name="Мотузка конопляна (50 фт)", cat="Спорядження й побут", base_mm=1000, weights={_gid("ropes"): 0.7, _gid("hemp"): 0.3}, rust=False, units=1),
-    dict(id="artisan_tools", name="Набір ремісничих інструментів", cat="Спорядження й побут", base_mm=50000, weights={_gid("tools"): 0.8, _gid("iron"): 0.2}, rust=True, units=1),
-    dict(id="travel_clothes", name="Дорожній одяг і плащ", cat="Спорядження й побут", base_mm=15000, weights={_gid("garments"): 0.6, _gid("boots"): 0.4}, rust=False, units=1),
-    # Зброя та обладунки
-    dict(id="spear_dagger", name="Спис або кинджал", cat="Зброя та обладунки", base_mm=10000, weights={_gid("arms"): 0.7, _gid("wood"): 0.3}, rust=True, units=1),
-    dict(id="longsword", name="Довгий меч / бойова сокира", cat="Зброя та обладунки", base_mm=120000, weights={_gid("arms"): 0.7, _gid("iron"): 0.3}, rust=True, units=1),
-    dict(id="longbow", name="Довгий лук і сагайдак (20 стріл)", cat="Зброя та обладунки", base_mm=180000, weights={_gid("wood"): 0.5, _gid("arms"): 0.5}, rust=False, units=1),
-    dict(id="leather_armor", name="Шкіряний обладунок", cat="Зброя та обладунки", base_mm=80000, weights={_gid("leather"): 0.8, _gid("garments"): 0.2}, rust=False, units=1),
-    dict(id="chain_mail", name="Кольчуга", cat="Зброя та обладунки", base_mm=550000, weights={_gid("arms"): 0.6, _gid("iron"): 0.4}, rust=True, units=1),
-    dict(id="plate_armor", name="Повний латний обладунок", cat="Зброя та обладунки", base_mm=4500000, weights={_gid("arms"): 0.7, _gid("iron"): 0.3}, rust=True, units=1),
-    # Транспорт і тварини
-    dict(id="draft_horse", name="Тягловий кінь", cat="Транспорт і тварини", base_mm=250000, weights={_gid("horses"): 1.0}, rust=False, units=1),
-    dict(id="warhorse", name="Бойовий / верховий кінь", cat="Транспорт і тварини", base_mm=650000, weights={_gid("horses"): 0.8, _gid("harnesses"): 0.2}, rust=False, units=1),
-    dict(id="wagon", name="Віз із упряжжю", cat="Транспорт і тварини", base_mm=150000, weights={_gid("wood"): 0.6, _gid("harnesses"): 0.4}, rust=False, units=1),
-    dict(id="ship_ticket", name="Квиток на корабель (за 100 км)", cat="Транспорт і тварини", base_mm=10000, weights={_gid("ships"): 0.6, _gid("sails"): 0.4}, rust=False, units=1),
-    # Послуги та магія
-    dict(id="healing_potion", name="Зілля лікування (мале)", cat="Послуги та магія", base_mm=350000, weights={_gid("incense"): 0.4, _gid("liquor"): 0.3, _gid("glass"): 0.3}, rust=False, units=1),
-    dict(id="spell_scroll_1", name="Сувій закляття 1-го кола", cat="Послуги та магія", base_mm=250000, weights={_gid("paper"): 0.4, _gid("ink"): 0.4, _gid("books"): 0.2}, rust=False, units=1),
-    dict(id="guard_hire", name="Найм охоронця / провідника (доба)", cat="Послуги та магія", base_mm=10000, weights={_gid("grain"): 0.5, _gid("arms"): 0.5}, rust=False, units=1),
-    dict(id="forge_repair", name="Ремонт зброї чи обладунку в кузні", cat="Послуги та магія", base_mm=15000, weights={_gid("tools"): 0.6, _gid("coal"): 0.4}, rust=True, units=1),
+    # Tavern & Food
+    dict(id="ale_mug", name="Mug of Ale", cat="Tavern & Food", base_mm=400, weights={_gid("beer"): 0.7, _gid("grain"): 0.3}, rust=False, units=1),
+    dict(id="wine_flask", name="Flask of Wine", cat="Tavern & Food", base_mm=2500, weights={_gid("wine"): 1.0}, rust=False, units=1),
+    dict(id="inn_poor", name="Inn: Poor Meal & Lodging", cat="Tavern & Food", base_mm=600, weights={_gid("grain"): 0.7, _gid("coal"): 0.3}, rust=False, units=1),
+    dict(id="inn_modest", name="Inn: Modest Lodging", cat="Tavern & Food", base_mm=2000, weights={_gid("grain"): 0.4, _gid("cattle"): 0.3, _gid("beer"): 0.3}, rust=False, units=1),
+    dict(id="inn_comf", name="Inn: Comfortable Lodging", cat="Tavern & Food", base_mm=8000, weights={_gid("cattle"): 0.4, _gid("cheese"): 0.3, _gid("wine"): 0.3}, rust=False, units=1),
+    dict(id="inn_wealthy", name="Inn: Wealthy Lodging", cat="Tavern & Food", base_mm=25000, weights={_gid("wine"): 0.4, _gid("spices"): 0.3, _gid("jewelry"): 0.3}, rust=False, units=1),
+    dict(id="rations", name="Trail Rations (1 day)", cat="Tavern & Food", base_mm=1500, weights={_gid("preserved_food"): 0.6, _gid("grain"): 0.4}, rust=False, units=1),
+    # Gear & Supplies
+    dict(id="torch_bundle", name="Torches (bundle of 5)", cat="Gear & Supplies", base_mm=100, weights={_gid("wood"): 0.6, _gid("tar"): 0.4}, rust=False, units=5),
+    dict(id="lamp_oil", name="Lamp Oil (flask)", cat="Gear & Supplies", base_mm=500, weights={_gid("oil"): 0.6, _gid("whales"): 0.4}, rust=False, units=1),
+    dict(id="rope_50", name="Hempen Rope (50 ft)", cat="Gear & Supplies", base_mm=1000, weights={_gid("ropes"): 0.7, _gid("hemp"): 0.3}, rust=False, units=1),
+    dict(id="artisan_tools", name="Artisan's Tools", cat="Gear & Supplies", base_mm=50000, weights={_gid("tools"): 0.8, _gid("iron"): 0.2}, rust=True, units=1),
+    dict(id="travel_clothes", name="Traveler's Clothes & Cloak", cat="Gear & Supplies", base_mm=15000, weights={_gid("garments"): 0.6, _gid("boots"): 0.4}, rust=False, units=1),
+    # Weapons & Armor
+    dict(id="spear_dagger", name="Spear or Dagger", cat="Weapons & Armor", base_mm=10000, weights={_gid("arms"): 0.7, _gid("wood"): 0.3}, rust=True, units=1),
+    dict(id="longsword", name="Longsword / Battleaxe", cat="Weapons & Armor", base_mm=120000, weights={_gid("arms"): 0.7, _gid("iron"): 0.3}, rust=True, units=1),
+    dict(id="longbow", name="Longbow & Quiver (20 arrows)", cat="Weapons & Armor", base_mm=180000, weights={_gid("wood"): 0.5, _gid("arms"): 0.5}, rust=False, units=1),
+    dict(id="leather_armor", name="Leather Armor", cat="Weapons & Armor", base_mm=80000, weights={_gid("leather"): 0.8, _gid("garments"): 0.2}, rust=False, units=1),
+    dict(id="chain_mail", name="Chain Mail", cat="Weapons & Armor", base_mm=550000, weights={_gid("arms"): 0.6, _gid("iron"): 0.4}, rust=True, units=1),
+    dict(id="plate_armor", name="Full Plate Armor", cat="Weapons & Armor", base_mm=4500000, weights={_gid("arms"): 0.7, _gid("iron"): 0.3}, rust=True, units=1),
+    # Transport & Mounts
+    dict(id="draft_horse", name="Draft Horse", cat="Transport & Mounts", base_mm=250000, weights={_gid("horses"): 1.0}, rust=False, units=1),
+    dict(id="warhorse", name="Warhorse / Riding Horse", cat="Transport & Mounts", base_mm=650000, weights={_gid("horses"): 0.8, _gid("harnesses"): 0.2}, rust=False, units=1),
+    dict(id="wagon", name="Wagon with Harness", cat="Transport & Mounts", base_mm=150000, weights={_gid("wood"): 0.6, _gid("harnesses"): 0.4}, rust=False, units=1),
+    dict(id="ship_ticket", name="Ship Passage (per 100 km)", cat="Transport & Mounts", base_mm=10000, weights={_gid("ships"): 0.6, _gid("sails"): 0.4}, rust=False, units=1),
+    # Services & Magic
+    dict(id="healing_potion", name="Potion of Healing (minor)", cat="Services & Magic", base_mm=350000, weights={_gid("incense"): 0.4, _gid("liquor"): 0.3, _gid("glass"): 0.3}, rust=False, units=1),
+    dict(id="spell_scroll_1", name="1st-Level Spell Scroll", cat="Services & Magic", base_mm=250000, weights={_gid("paper"): 0.4, _gid("ink"): 0.4, _gid("books"): 0.2}, rust=False, units=1),
+    dict(id="guard_hire", name="Hire Guard / Guide (per day)", cat="Services & Magic", base_mm=10000, weights={_gid("grain"): 0.5, _gid("arms"): 0.5}, rust=False, units=1),
+    dict(id="forge_repair", name="Smithy Weapon or Armor Repair", cat="Services & Magic", base_mm=15000, weights={_gid("tools"): 0.6, _gid("coal"): 0.4}, rust=True, units=1),
 ]
 
 BLACK_MARKET_CATALOG = [
-    dict(id="smuggled_alchemist_fire", name="Контрабандний алхімічний вогонь", cat="Чорний ринок", base_mm=450000, weights={_gid("oil"): 0.4, _gid("saltpeter"): 0.4, _gid("glass"): 0.2}, rust=False, units=1),
-    dict(id="shadow_elixir", name="Заборонений еліксир тіней", cat="Чорний ринок", base_mm=850000, weights={_gid("spices"): 0.4, _gid("liquor"): 0.4, _gid("incense"): 0.2}, rust=False, units=1),
-    dict(id="forged_pass", name="Підроблена подорожня грамота", cat="Чорний ринок", base_mm=200000, weights={_gid("paper"): 0.5, _gid("ink"): 0.5}, rust=False, units=1),
+    dict(id="smuggled_alchemist_fire", name="Smuggled Alchemist's Fire", cat="Black Market", base_mm=450000, weights={_gid("oil"): 0.4, _gid("saltpeter"): 0.4, _gid("glass"): 0.2}, rust=False, units=1),
+    dict(id="shadow_elixir", name="Forbidden Shadow Elixir", cat="Black Market", base_mm=850000, weights={_gid("spices"): 0.4, _gid("liquor"): 0.4, _gid("incense"): 0.2}, rust=False, units=1),
+    dict(id="forged_pass", name="Forged Travel Writ", cat="Black Market", base_mm=200000, weights={_gid("paper"): 0.5, _gid("ink"): 0.5}, rust=False, units=1),
 ]
 
 PARTY_ASSET_CATALOG = {
-    "caravan": dict(id="caravan", name="Торговий караван партії", cost_zm=400.0, income_zm=25.0, port_only=False, mode_bonus="wagon", note="Приносить стабільний прибуток від перевезень і дає вози для подорожей."),
-    "ship": dict(id="ship", name="Власна шхуна / Бригантина", cost_zm=950.0, income_zm=55.0, port_only=True, mode_bonus="ship", note="Лише в портових містах: відкриває морську торгівлю та безкоштовне плавання."),
-    "tavern": dict(id="tavern", name="Власна таверна / Заїзд", cost_zm=600.0, income_zm=35.0, port_only=False, mode_bonus=None, note="Щомісячний дохід та +2 до репутації партії в державі щороку."),
-    "manor": dict(id="manor", name="Укріплений маєток / База загону", cost_zm=1200.0, income_zm=60.0, port_only=False, mode_bonus=None, note="Слугує штабом загону; поповнює припаси при візитах."),
-    "workshop": dict(id="workshop", name="Алхімічна / Реміснича майстерня", cost_zm=750.0, income_zm=45.0, port_only=False, mode_bonus=None, note="-15% на спорядження, зілля та магічні послуги в місті."),
+    "caravan": dict(id="caravan", name="Party Trade Caravan", cost_zm=400.0, income_zm=25.0, port_only=False, mode_bonus="wagon", note="Generates steady hauling income and provides wagons for travel."),
+    "ship": dict(id="ship", name="Private Schooner / Brigantine", cost_zm=950.0, income_zm=55.0, port_only=True, mode_bonus="ship", note="Port cities only: unlocks sea trade and free naval passage."),
+    "tavern": dict(id="tavern", name="Private Tavern / Inn", cost_zm=600.0, income_zm=35.0, port_only=False, mode_bonus=None, note="Monthly income and +2 party reputation in the state each year."),
+    "manor": dict(id="manor", name="Fortified Manor / Party Base", cost_zm=1200.0, income_zm=60.0, port_only=False, mode_bonus=None, note="Serves as party headquarters; replenishes supplies on visits."),
+    "workshop": dict(id="workshop", name="Alchemical / Artisan Workshop", cost_zm=750.0, income_zm=45.0, port_only=False, mode_bonus=None, note="-15% on gear, potions, and magical services in the city."),
 }
 
 MODES = {
-    "foot": dict(name="Пішки", land_km=36.0, sea_km=95.0, day_mm=1500),
-    "wagon": dict(name="Обоз / віз", land_km=28.0, sea_km=90.0, day_mm=4500),
-    "horse": dict(name="Верхи", land_km=55.0, sea_km=95.0, day_mm=8500),
-    "ship": dict(name="Кораблем (морський пріоритет)", land_km=36.0, sea_km=115.0, day_mm=12000),
+    "foot": dict(name="On foot", land_km=36.0, sea_km=95.0, day_mm=1500),
+    "wagon": dict(name="Wagon / caravan", land_km=28.0, sea_km=90.0, day_mm=4500),
+    "horse": dict(name="Mounted", land_km=55.0, sea_km=95.0, day_mm=8500),
+    "ship": dict(name="By ship (sea priority)", land_km=36.0, sea_km=115.0, day_mm=12000),
 }
 
 
 def _value_to_mm():
-    """Курс збереження з безпечним запасним значенням для старих lore-модулів."""
+    """Conversion rate with a safe fallback for legacy lore modules."""
     try:
         v = float(LD.VALUE_TO_MM)
     except (AttributeError, TypeError, ValueError):
@@ -123,20 +123,20 @@ def _value_to_mm():
 
 
 def fmt_mm(mm: float) -> str:
-    """Форматує роздрібну вартість у монетах; дрібні номінали не губити."""
+    """Format retail cost in coins without dropping small denominations."""
     val = int(round(mm))
     if val <= 0:
-        return "0 мм"
+        return "0 cp"
     parts = []
     for name, size in COIN_NAMES:
         q, val = divmod(val, size)
         if q:
             parts.append(f"{q} {name}")
-    return " ".join(parts) if parts else "0 мм"
+    return " ".join(parts) if parts else "0 cp"
 
 
 def _km_factor(sim):
-    """Переводить одиниці відстані метаданих у кілометри."""
+    """Convert metadata distance units to kilometers."""
     try:
         unit = str((((sim.w.get("meta") or {}).get("units") or {}).get("distance") or {}).get("unit", "km") or "km").strip().lower()
     except AttributeError:
@@ -153,7 +153,7 @@ def _dist_km(sim, a, b):
 
 
 def _edge_km(sim, edge):
-    """Відстань ребра ринкової мережі в км (з урахуванням одиниць метаданих)."""
+    """Market network edge distance in km (accounting for metadata units)."""
     try:
         d = float(edge.get("dist", 0.0))
     except (TypeError, ValueError):
@@ -174,10 +174,10 @@ def _has_black_rust(sim, sid, st_uk):
 
 
 def city_retail_prices(sim, burg_id):
-    """Розраховує роздрібні D&D-ціни крамниць, таверн, кузні й транспорту в обраному місті."""
+    """Calculate retail D&D prices for shops, taverns, smithies, and transport in a city."""
     bid = int(burg_id)
     if bid not in sim.burgs:
-        raise KeyError(f"Місто {burg_id} не знайдено")
+        raise KeyError(f"City {burg_id} not found")
     b = sim.burgs[bid]
     m = sim.markets[b["market"]]
     sid = b["state"]
@@ -197,7 +197,7 @@ def city_retail_prices(sim, burg_id):
                        for a in (party.get("assets") or ()))
 
     catalog = list(RETAIL_CATALOG) + (list(BLACK_MARKET_CATALOG) if has_bm else [])
-    cats = list(RETAIL_CATEGORIES) + (["Чорний ринок"] if has_bm else [])
+    cats = list(RETAIL_CATEGORIES) + (["Black Market"] if has_bm else [])
 
     reserved = m.get("shop_reserved") or {}
     items = []
@@ -218,25 +218,25 @@ def city_retail_prices(sim, burg_id):
             mult *= 1.06
         if item.get("rust") and has_rust:
             mult *= 1.65
-        if in_war and item["cat"] == "Зброя та обладунки":
+        if in_war and item["cat"] == "Weapons & Armor":
             mult *= 1.20
-        if has_tower and item["cat"] == "Послуги та магія":
+        if has_tower and item["cat"] == "Services & Magic":
             mult *= 0.85
-        if has_workshop and item["cat"] in ("Послуги та магія", "Спорядження й побут"):
+        if has_workshop and item["cat"] in ("Services & Magic", "Gear & Provisions"):
             mult *= 0.85
         mm = max(10, int(round(item["base_mm"] * mult)))
         pct = int(round((mm / item["base_mm"]) * 100))
         if pct >= 210:
-            status = "Критичний дефіцит"
+            status = "Critical Shortage"
         elif pct >= 140:
-            status = "Дефіцит"
+            status = "Shortage"
         elif pct <= 75:
-            status = "Надлишок"
+            status = "Surplus"
         else:
-            status = "В наявності"
-        # Реальна доступність рахується від ефективного запасу: сирий запас
-        # мінус уже зарезервований під інші пропозиції. Резерв ніколи не
-        # витрачається самою купівлею (див. purchase_shop_item).
+            status = "In Stock"
+        # Real availability is computed from effective stock: raw stock
+        # minus stock already reserved for other listings. Reserved stock is never
+        # consumed by the purchase itself (see purchase_shop_item).
         need_units = max(float(item.get("units", 1) or 1), 1e-9)
         wsum = sum(item["weights"].values()) or 1.0
         stock = {}
@@ -251,10 +251,10 @@ def city_retail_prices(sim, burg_id):
             stock[g] = eff
             per_unit[g] = max(need_units * (float(item["weights"][g]) / wsum), 1e-9)
         ratios = [stock[g] / per_unit[g] for g in stock]
-        # Невеликий epsilon захищає від втрати однієї одиниці через float-шум.
+        # Small epsilon prevents losing one unit due to float noise.
         available = max(0, int(math.floor(min(ratios) + 1e-9))) if ratios else 0
         if available <= 0:
-            status = "Немає в наявності"
+            status = "Out of Stock"
         items.append(dict(
             id=item["id"], name=item["name"], cat=item["cat"],
             base_mm=item["base_mm"], base_coins=fmt_mm(item["base_mm"]),
@@ -264,7 +264,7 @@ def city_retail_prices(sim, burg_id):
 
     return dict(
         burg_id=bid, burg_uk=b["uk"], state_id=sid, state_uk=st["uk"],
-        market_id=m["id"], market_uk=m["uk"], coins_name=st.get("coins", "Золота монета"),
+        market_id=m["id"], market_uk=m["uk"], coins_name=st.get("coins", "Gold Coin"),
         modifiers=dict(
             tax_pct=round(tax_rate * 100, 1),
             is_capital=is_cap,
@@ -283,10 +283,10 @@ def city_retail_prices(sim, burg_id):
 
 
 def purchase_shop_item(sim, burg_id, item_id, qty=1):
-    """Списує придбаний D&D-предмет із ринкового запасу й повертає квитанцію."""
+    """Deduct a purchased D&D item from market stock and return a receipt."""
     bid = int(burg_id)
     if bid not in sim.burgs:
-        raise KeyError(f"Місто {burg_id} не знайдено")
+        raise KeyError(f"City {burg_id} not found")
     try:
         q = float(qty)
         if not math.isfinite(q):
@@ -297,17 +297,17 @@ def purchase_shop_item(sim, burg_id, item_id, qty=1):
     retail = city_retail_prices(sim, bid)
     item = next((it for it in retail["items"] if it["id"] == str(item_id)), None)
     if item is None:
-        return dict(ok=False, reason="Товар не знайдено у каталозі")
+        return dict(ok=False, reason="Item not found in catalog")
     if item["available"] < count:
-        return dict(ok=False, reason=f"На ринку є лише {item['available']} шт.", available=item["available"])
+        return dict(ok=False, reason=f"Only {item['available']} available in market", available=item["available"])
     all_cat = list(RETAIL_CATALOG) + list(BLACK_MARKET_CATALOG)
     catalog = next((x for x in all_cat if x["id"] == item["id"]), None)
     if catalog is None:
-        return dict(ok=False, reason="Товар не знайдено у каталозі")
+        return dict(ok=False, reason="Item not found in catalog")
     m = sim.markets[sim.burgs[bid]["market"]]
     stock = m.setdefault("stock", {})
-    # shop_reserved лише читаємо в city_retail_prices: продаж не має зменшувати
-    # резерв, бо тоді резервовані товари ніколи не зникають з пропозиції.
+    # shop_reserved is only read in city_retail_prices: a sale must not reduce
+    # the reserve, otherwise reserved items would never sell out.
     wsum = sum(catalog["weights"].values()) or 1.0
     for g, wt in catalog["weights"].items():
         take = count * float(catalog.get("units", 1) or 1) * (wt / wsum)
@@ -318,23 +318,23 @@ def purchase_shop_item(sim, burg_id, item_id, qty=1):
         stock[g] = max(0.0, before - take)
     mm_cost = item["mm"] * count
     value_cost = mm_cost / _value_to_mm()
-    # Позабалансовий роздріб: виручка йде лише до капіталу ринку (крамниці).
-    # Казна не отримує окремої частки з тієї самої суми — інакше гроші
-    # подвоюються. Податок уже закладений у роздрібну ціну (tax_rate).
+    # Off-ledger retail: revenue goes only to market (shop) capital.
+    # The treasury gets no separate share from the same sum — otherwise money
+    # would double. Tax is already baked into the retail price (tax_rate).
     m["capital"] = float(m.get("capital", 0.0) or 0.0) + max(0.0, value_cost * 0.5)
-    sim.log("gm", f"Купівля в {retail['burg_uk']}: {item['name']} ×{count} на {fmt_mm(mm_cost)}.")
-    # Доступність перераховуємо за ефективним запасом, а не за збереженим
-    # значенням з попереднього розрахунку.
+    sim.log("gm", f"Purchase in {retail['burg_uk']}: {item['name']} x{count} for {fmt_mm(mm_cost)}.")
+    # Recompute availability from effective stock rather than the
+    # cached value from the previous calculation.
     fresh = next((it for it in city_retail_prices(sim, bid)["items"] if it["id"] == item["id"]), None)
     return dict(ok=True, item=item["name"], qty=count, mm=mm_cost, coins=fmt_mm(mm_cost),
                 available=fresh["available"] if fresh else max(0, item["available"] - count))
 
 
 def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
-    """Прокладає маршрут між двома містами, рахує час, витрати, загрози та D&D-зустрічі."""
+    """Plot a route between two cities, computing time, cost, hazards, and D&D encounters."""
     b1_id, b2_id = int(from_burg_id), int(to_burg_id)
     if b1_id not in sim.burgs or b2_id not in sim.burgs:
-        raise KeyError("Одне з міст не знайдено")
+        raise KeyError("One of the cities was not found")
     if mode not in MODES:
         mode = "foot"
     mc = MODES[mode]
@@ -356,9 +356,9 @@ def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
         return dict(
             from_id=b1_id, from_uk=b1["uk"], to_id=b2_id, to_uk=b2["uk"],
             mode=mode, mode_name=mc["name"],
-            total_km=0.0, total_days=0.0, cost_mm=0, cost_coins="0 мм",
-            danger_score=0, danger_level="Безпечно",
-            legs=[], hazards=[], encounters=["Спокійна зупинка у місті призначення."],
+            total_km=0.0, total_days=0.0, cost_mm=0, cost_coins="0 cp",
+            danger_score=0, danger_level="Safe",
+            legs=[], hazards=[], encounters=["Quiet stop in the destination city."],
             points=[dict(x=b1["x"], y=b1["y"], name=b1["uk"], sea=False, state_uk=st1["uk"])],
         )
 
@@ -368,25 +368,25 @@ def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
         speed = mc["sea_km"] if sea else mc["land_km"]
         days = dist_km / max(speed, 1.0)
         if sea and mode != "ship":
-            days += 0.5  # очікування попутного судна / порому
+            days += 0.5  # waiting for a passing ship / ferry
         pref = 0.75 if (sea and mode == "ship") else (1.6 if (sea and mode != "ship") else 1.0)
         wt = max(days * pref, 0.01)
         adj.setdefault(u, []).append((v, wt, dist_km, days, bool(sea)))
         adj.setdefault(v, []).append((u, wt, dist_km, days, bool(sea)))
 
-    # Ринкова мережа
+    # Market network
     for e in sim.edges:
         dist_km = _edge_km(sim, e)
         _add_edge(("m", e["a"]), ("m", e["b"]), dist_km, bool(e["sea"]))
 
-    # Пряме ребро між містами поруч на одній суші
+    # Direct edge between nearby cities on the same landmass
     direct_km = _dist_km(sim, b1, b2)
     same_land = (b1.get("feature") == b2.get("feature")) and (b1.get("feature") is not None)
     if (b1["market"] == b2["market"] or same_land) and direct_km < 260.0:
         d_road = max(1.0, direct_km * 1.22)
         _add_edge(("b", b1_id), ("b", b2_id), d_road, not same_land and not (b1["market"] == b2["market"]))
 
-    # Прив'язка стартового й кінцевого міст до їхніх ринків та 3 найближчих ринків
+    # Link start and end cities to their markets and 3 nearest markets
     mk_list = [(mid, sim.burgs[m["center"]]) for mid, m in sim.markets.items()]
     for bid, bb in ((b1_id, b1), (b2_id, b2)):
         seen_m = set()
@@ -426,7 +426,7 @@ def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
                 prev[v] = (u, d_km, days, sea)
                 heapq.heappush(pq, (nc, v))
 
-    # Якщо графи раптом роз'єднані (рідкісний кейс) — прямий маршрут
+    # If graphs are disconnected (rare edge case) — direct route
     if goal not in prev and start != goal:
         d_km = max(1.0, direct_km * 1.25)
         sea = b1.get("feature") != b2.get("feature")
@@ -475,21 +475,21 @@ def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
             state_id=sid, state_uk=sim.sname(sid),
         ))
 
-    # Вартість дороги з урахуванням цін на їжу
+    # Travel cost adjusted for food prices
     food_avg = sum(sim.price_index("food", s) for s in route_states) / max(len(route_states), 1)
     sea_fare = (sea_km_total / 100.0) * 10000.0 * (1.2 if mode == "ship" else 1.0)
     cost_mm = int(round((total_days * mc["day_mm"] * (0.6 + 0.4 * food_avg)) + sea_fare))
 
-    # Загрози та небезпека
+    # Threats and danger
     hazards = []
-    danger = 6  # базова небезпека дикої дороги
+    danger = 6  # base danger of untamed roads
     war_states = set()
     for wr in sim.w.get("wars", []):
         ws = set(wr["attackers"]) | set(wr["defenders"])
         hit = ws & route_states
         if hit:
             war_states |= hit
-            hazards.append(f"Війна «{wr['name']}» зачіпає держави маршруту ({', '.join(sim.sname(s) for s in sorted(hit))}).")
+            hazards.append(f"War '{wr['name']}' affects states along the route ({', '.join(sim.sname(s) for s in sorted(hit))}).")
     danger += min(50, 25 * len(war_states))
 
     t = sim.tick_index()
@@ -497,7 +497,7 @@ def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
         m_hits = [mid for mid in ep.get("markets", {}) if mid in route_markets]
         if m_hits:
             danger += 25
-            hazards.append(f"Епідемія «{ep['name']}» на ринках: {', '.join(sim.markets[mid]['uk'] for mid in m_hits)}.")
+            hazards.append(f"Epidemic '{ep['name']}' in markets: {', '.join(sim.markets[mid]['uk'] for mid in m_hits)}.")
 
     hazard_keys = {
         "bandit_roads", "piracy_surge", "sea_storm", "harsh_winter",
@@ -523,41 +523,41 @@ def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
     cold_max = max((E.season(sim.w["date"]["month"], sim.lat[bid])[1] for bid in (b1_id, b2_id)), default=0.0)
     if cold_max > 0.35:
         danger += 12
-        hazards.append(f"Суворі зимові холоди ({LD.MONTHS_UK[sim.w['date']['month'] - 1]}): додатковий ризик замерзання та занесень.")
+        hazards.append(f"Severe winter cold ({LD.MONTHS_UK[sim.w['date']['month'] - 1]}): extra risk of frostbite and snowdrifts.")
 
     danger = min(100, max(0, int(round(danger))))
     if danger >= 70:
-        d_level = "Смертельно небезпечно"
+        d_level = "Deadly"
     elif danger >= 45:
-        d_level = "Небезпечно"
+        d_level = "Dangerous"
     elif danger >= 20:
-        d_level = "Помірний ризик"
+        d_level = "Moderate Risk"
     else:
-        d_level = "Безпечно"
+        d_level = "Safe"
 
-    # Небезпека тепер має вагу: повільніший і дорожчий шлях, а не лише текст.
+    # Danger now has mechanical weight: slower and costlier travel, not just flavor.
     risk_days = total_days * (1.0 + danger / 400.0)
     cost_mm = int(round(cost_mm * (1.0 + danger / 200.0)))
 
-    # Зустрічі для D&D-сесії. Рівень небезпеки визначає, які саме три
-    # зустрічі потраплять у підбірку — високий ризик витискає «тихі» варіанти.
+    # Encounters for the D&D session. Danger level determines which three
+    # encounters are selected — high risk crowds out quiet options.
     encounter_pool = []
     if war_states:
-        encounter_pool.append("Військовий роз'їзд або загін дезертирів вимагає документи чи мито на переправі.")
+        encounter_pool.append("A military patrol or band of deserters demands papers or a toll at the crossing.")
     if has_sea:
-        encounter_pool.append("Піратська шхуна чи морський змій переслідує судно на відкритій ділянці маршруту.")
-    if any("нежит" in h.lower() or "монстр" in h.lower() or "дракон" in h.lower() for h in hazards):
-        encounter_pool.append("Засідка потвор або нежиті біля покинутої застави / руїн уздовж шляху.")
-    if any("епідем" in h.lower() for h in hazards):
-        encounter_pool.append("Карантинний кордон вартових і натовп біженців перед міською брамою.")
+        encounter_pool.append("A pirate schooner or sea serpent stalks the vessel in open waters.")
+    if any("undead" in h.lower() or "monster" in h.lower() or "dragon" in h.lower() for h in hazards):
+        encounter_pool.append("An ambush of monsters or undead near an abandoned outpost / ruins along the road.")
+    if any("epidemic" in h.lower() or "plague" in h.lower() for h in hazards):
+        encounter_pool.append("A quarantine cordon of guards and a crowd of refugees outside the city gate.")
     if has_land:
-        encounter_pool.append("Зламаний купецький віз перекрив шлях; купці просять охорону до найближчого ринку.")
+        encounter_pool.append("A broken merchant wagon blocks the road; traders ask for an escort to the nearest market.")
     if cold_max > 0.35:
-        encounter_pool.append("Раптова хуртовина або зграя голодних вовків змушує шукати прихисток у заїзді.")
+        encounter_pool.append("A sudden blizzard or pack of hungry wolves forces travelers to seek shelter at an inn.")
     fallbacks = [
-        "Мандрівний трубадур або вісник гільдії ділиться свіжими чутками про ціни та інтриги сусідів.",
-        "Дорожні розбійники влаштували хибний завал на тракті й очікують плату за проїзд.",
-        "Загадковий караван алхіміків шукає провідника в обмін на знижку на зілля.",
+        "A traveling bard or guild herald shares fresh rumors about prices and neighbor intrigues.",
+        "Highwaymen staged a fake roadblock and demand a toll to pass.",
+        "A mysterious alchemist caravan seeks a guide in exchange for a discount on potions.",
     ]
     for fb in fallbacks:
         if fb not in encounter_pool:
@@ -576,7 +576,7 @@ def travel_route(sim, from_burg_id, to_burg_id, mode="foot"):
 
 
 def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, include_accepted=False):
-    """Генерує пригодницькі квести й чутки для партії з поточних подій, війн, епідемій і дефіцитів."""
+    """Generate adventure quests and rumors for the party from active events, wars, epidemics, and shortages."""
     try:
         sid_filter = int(state_id) if state_id not in (None, "", "all") else None
     except (TypeError, ValueError, OverflowError):
@@ -612,7 +612,7 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
                     return f"{pr['governor']['name']} ({pr['uk']})"
         return None
 
-    # 0. Імпортовані квестові зачіпки з Obsidian
+    # 0. Imported quest hooks from Obsidian
     for cq in (sim.w.get("custom_quests") or []):
         if not isinstance(cq, dict) or not cq.get("title"):
             continue
@@ -624,38 +624,38 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
                 continue
         hooks.append(dict(
             title=str(cq["title"])[:96],
-            category=str(cq.get("category") or "Нотатка Obsidian")[:40],
-            location=str(cq.get("location") or state_name_filter or "Світ")[:80],
-            state_uk=str(cq.get("state_uk") or state_name_filter or "Світ")[:80],
-            patron=str(cq.get("patron") or "Зі сховища Майстра")[:80],
-            reward=str(cq.get("reward") or "Нагорода за сюжетом")[:48],
-            urgency=str(cq.get("urgency") or "Звичайна")[:32],
+            category=str(cq.get("category") or "Obsidian Note")[:40],
+            location=str(cq.get("location") or state_name_filter or "World")[:80],
+            state_uk=str(cq.get("state_uk") or state_name_filter or "World")[:80],
+            patron=str(cq.get("patron") or "From GM Vault")[:80],
+            reward=str(cq.get("reward") or "Story reward")[:48],
+            urgency=str(cq.get("urgency") or "Normal")[:32],
             text=str(cq.get("text") or "")[:300],
         ))
 
-    # 1. Активні події
+    # 1. Active events
     ev_patrons = {
-        "mine_collapse": ("Гільдія рудокопів", "Економіка", "Врятувати заблокованих гірників та зачистити новий обвал тунелю"),
-        "monster_horde": ("Міська рада та варта", "Бойовий", "Відбити набіг потвор на прикордонні села й знайти їхнє лігво"),
-        "dungeon_breach": ("Магічна колегія", "Дослідження", "Запечатати розлом підземелля, звідки лізуть тварюки"),
-        "dragon_attack": ("Королівський намісник", "Бойовий", "Вистежити дракона, що нищить хутори, або евакуювати скарбницю"),
-        "undead_incursion": ("Орден Іконоборців", "Містика", "Знищити вогнище некромантії та врятувати біженців"),
-        "piracy_surge": ("Ліга морських купців", "Морський", "Влаштувати пастку на піратську флотилію й повернути викрадений вантаж"),
-        "bandit_roads": ("Купецька гільдія", "Охорона", "Провести караван небезпечним трактом та розгромити ватажка розбійників"),
-        "black_rust": ("Ковальський цех", "Розслідування", "Знайти джерело прокляття «Чорної Іржі» та здобути захисний реагент"),
-        "guild_strike": ("Магістрат міста", "Дипломатія", "Врегулювати суперечку між цехами та купецтвом або викрити провокаторів"),
-        "noble_conspiracy": ("Таємна канцелярія", "Інтрига", "Викрити змовників при дворі, перш ніж почнеться заколот"),
-        "peasant_revolt": ("Місцевий префект", "Дипломатія", "Домовитися з ватажками повстанців або приборкати бунт"),
+        "mine_collapse": ("Miners Guild", "Economy", "Rescue trapped miners and clear the collapsed tunnel"),
+        "monster_horde": ("City Council & Watch", "Combat", "Repel monster raids on border villages and locate their lair"),
+        "dungeon_breach": ("Arcane Collegium", "Exploration", "Seal the dungeon breach pouring forth aberrations"),
+        "dragon_attack": ("Royal Governor", "Combat", "Track down the dragon raiding homesteads or evacuate the treasury"),
+        "undead_incursion": ("Order of Iconoclasts", "Occult", "Destroy the necromantic nexus and rescue refugees"),
+        "piracy_surge": ("Maritime Merchants League", "Maritime", "Ambush the pirate flotilla and recover stolen cargo"),
+        "bandit_roads": ("Merchant Guild", "Escort", "Escort a caravan along the perilous road and defeat the bandit leader"),
+        "black_rust": ("Smiths Guild", "Investigation", "Trace the source of the Black Rust curse and secure a protective reagent"),
+        "guild_strike": ("City Magistrate", "Diplomacy", "Mediate the dispute between guilds and merchants or expose agitators"),
+        "noble_conspiracy": ("Privy Chancellery", "Intrigue", "Expose court conspirators before a rebellion erupts"),
+        "peasant_revolt": ("Local Prefect", "Diplomacy", "Negotiate with rebel leaders or quell the uprising"),
     }
     for ev in sorted(sim.w.get("active_events", []), key=lambda x: -x.get("sev", 1)):
         if ev.get("until", t + 1) <= t:
             continue
-        tgt = ev.get("target", "Світ")
+        tgt = ev.get("target", "World")
         if not _matches(ev.get("states"), tgt):
             continue
         sev = int(ev.get("sev", 1))
         patron, cat, summary = ev_patrons.get(
-            ev["key"], ("Місцева влада", "Пригода", f"Допомогти містянам подолати наслідки події «{ev['title']}»")
+            ev["key"], ("Local Authorities", "Adventure", f"Help townsfolk overcome the aftermath of '{ev['title']}'")
         )
         gov_patron = _gov_for_target(tgt, ev.get("states"))
         if gov_patron and ev["key"] in ("monster_horde", "dragon_attack", "undead_incursion", "peasant_revolt", "bandit_roads", "dungeon_breach"):
@@ -665,14 +665,14 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
             title=f"{ev['title']}: {tgt}",
             category=cat,
             location=tgt,
-            state_uk=tgt if any(st["uk"] == tgt for st in sim.states.values()) else "Регіон",
+            state_uk=tgt if any(st["uk"] == tgt for st in sim.states.values()) else "Region",
             patron=patron,
-            reward=f"{reward_zm} зм",
-            urgency=f"Ступінь {sev}",
-            text=f"{summary}. Привід: {ev['text']}",
+            reward=f"{reward_zm} gp",
+            urgency=f"Severity {sev}",
+            text=f"{summary}. Hook: {ev['text']}",
         ))
 
-    # 1б. Облоги, окупація провінцій і змови нелояльних намісників
+    # 1b. Sieges, province occupations, and disloyal governor plots
     for pid, pr in sim.provinces.items():
         sid = pr["state"]
         occ = pr.get("occupied_by")
@@ -681,39 +681,39 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
         gov = pr.get("governor") or {}
         if pr.get("siege", 0.0) > 0:
             hooks.append(dict(
-                title=f"Прорив облоги: {pr['uk']}",
-                category="Війна",
+                title=f"Break the Siege: {pr['uk']}",
+                category="War",
                 location=sim.bname(pr.get("burg")),
                 state_uk=sim.sname(sid),
-                patron=f"{gov.get('name', 'Комендант')} ({pr['uk']})",
-                reward="180 зм",
-                urgency=f"Облога {pr['siege']:.0f}%",
-                text=f"Ворог тримає в облозі {sim.bname(pr.get('burg'))}, столицю провінції {pr['uk']}. Потрібен прорив блокади або вилазка проти облогової артилерії.",
+                patron=f"{gov.get('name', 'Commandant')} ({pr['uk']})",
+                reward="180 gp",
+                urgency=f"Siege {pr['siege']:.0f}%",
+                text=f"Enemy forces besiege {sim.bname(pr.get('burg'))}, capital of {pr['uk']}. A sortie or blockade run is urgently needed.",
             ))
         elif occ:
             hooks.append(dict(
-                title=f"Підпілля в окупованій провінції {pr['uk']}",
-                category="Війна",
+                title=f"Resistance in Occupied {pr['uk']}",
+                category="War",
                 location=pr["uk"],
                 state_uk=sim.sname(sid),
-                patron=f"Лоялісти ({sim.sname(sid)})",
-                reward="160 зм",
-                urgency="Окупація",
-                text=f"Провінція {pr['uk']} окупована силами {sim.sname(occ)}. Місцеві повстанці шукають допомоги для диверсії або порятунку полоненого намісника.",
+                patron=f"Loyalists ({sim.sname(sid)})",
+                reward="160 gp",
+                urgency="Occupation",
+                text=f"Province {pr['uk']} is occupied by {sim.sname(occ)}. Local partisans seek aid for sabotage or rescuing the captive governor.",
             ))
         elif gov.get("loyalty", 70.0) < 35.0:
             hooks.append(dict(
-                title=f"Змова намісника: {pr['uk']}",
-                category="Інтрига",
+                title=f"Governor's Plot: {pr['uk']}",
+                category="Intrigue",
                 location=sim.bname(pr.get("burg")),
                 state_uk=sim.sname(sid),
-                patron=f"Таємна канцелярія ({sim.sname(sid)})",
-                reward="130 зм",
-                urgency=f"Лояльність {gov.get('loyalty', 0):.0f}%",
-                text=f"{gov.get('name', 'Намісник')} підозрюється в сепаратизмі й таємних перемовинах. Партія може викрити змову — або стати на бік заколотників.",
+                patron=f"Privy Chancellery ({sim.sname(sid)})",
+                reward="130 gp",
+                urgency=f"Loyalty {gov.get('loyalty', 0):.0f}%",
+                text=f"{gov.get('name', 'The Governor')} is suspected of separatism and secret parleys. The party can expose the plot — or join the rebels.",
             ))
 
-    # 2. Війни
+    # 2. Wars
     for wr in sim.w.get("wars", []):
         ws = wr["attackers"] + wr["defenders"]
         if sid_filter is not None and sid_filter not in ws:
@@ -721,17 +721,17 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
         a_uk = ", ".join(sim.sname(s) for s in wr["attackers"])
         d_uk = ", ".join(sim.sname(s) for s in wr["defenders"])
         hooks.append(dict(
-            title=f"Військове доручення ({wr['name']})",
-            category="Війна",
+            title=f"War Commission ({wr['name']})",
+            category="War",
             location=d_uk,
             state_uk=a_uk,
-            patron="Штаб війська / Контрабандисти",
-            reward="150 зм + трофеї",
-            urgency="Терміново",
-            text=f"Між {a_uk} та {d_uk} точиться війна (рахунок {wr['score']:+.0f}). Потрібна розвідка тилу, визволення полонених або таємна доставка припасів.",
+            patron="Army HQ / Smugglers",
+            reward="150 gp + spoils",
+            urgency="Urgent",
+            text=f"War rages between {a_uk} and {d_uk} (score {wr['score']:+.0f}). Rear scouting, prisoner rescue, or covert supply runs are needed.",
         ))
 
-    # 3. Епідемії
+    # 3. Epidemics
     for ep in sim.w.get("epidemics", []):
         for mid in list(ep.get("markets", {}))[:3]:
             if mid not in sim.markets:
@@ -740,17 +740,17 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
             if sid_filter is not None and ms != sid_filter:
                 continue
             hooks.append(dict(
-                title=f"Карантин і ліки: {sim.markets[mid]['uk']}",
-                category="Порятунок",
+                title=f"Quarantine & Remedies: {sim.markets[mid]['uk']}",
+                category="Relief",
                 location=sim.markets[mid]["uk"],
                 state_uk=sim.sname(ms),
-                patron="Орден цілителів / Магістрат",
-                reward="120 зм",
-                urgency="Висока",
-                text=f"Спалах хвороби «{ep['name']}» на ринку {sim.markets[mid]['uk']}. Потрібно терміново доставити алхімічні інгредієнти або ізолювати носіїв.",
+                patron="Healers Order / Magistrate",
+                reward="120 gp",
+                urgency="High",
+                text=f"Outbreak of '{ep['name']}' in {sim.markets[mid]['uk']}. Urgent delivery of alchemical reagents or carrier isolation is required.",
             ))
 
-    # 4. Гострі товарні дефіцити
+    # 4. Acute commodity shortages
     scarcities = []
     for mid, m in sim.markets.items():
         ms = sim.market_state[mid]
@@ -766,30 +766,30 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
         g_uk = LD.good_uk(g, sim.goods)
         ms = sim.market_state[mid]
         hooks.append(dict(
-            title=f"Контракт на доставку: {g_uk} → {sim.markets[mid]['uk']}",
-            category="Торгівля",
+            title=f"Delivery Contract: {g_uk} -> {sim.markets[mid]['uk']}",
+            category="Trade",
             location=sim.markets[mid]["uk"],
             state_uk=sim.sname(ms),
-            patron="Місцевий торговий дім",
-            reward=f"{int(round(ratio * 25))} зм + % від прибутку",
-            urgency=f"Ціна {int(ratio * 100)}%",
-            text=f"Гострий дефіцит ресурсу «{g_uk}» на ринку {sim.markets[mid]['uk']} ({fmt_mm(p * _value_to_mm())} за {sim.goods[g]['unit']}). Торговці щедро платять за безпечний супровід партії.",
+            patron="Local Merchant House",
+            reward=f"{int(round(ratio * 25))} gp + % of profit",
+            urgency=f"Price {int(ratio * 100)}%",
+            text=f"Acute shortage of '{g_uk}' at {sim.markets[mid]['uk']} ({fmt_mm(p * _value_to_mm())} per {sim.goods[g]['unit']}). Merchants pay handsomely for safe shipment escort.",
         ))
 
     if not hooks:
         hooks.append(dict(
-            title="Супровід дипломатичної пошти",
-            category="Подорож",
-            location="Столиця",
-            state_uk=state_name_filter or "Світ",
-            patron="Канцелярія",
-            reward="50 зм",
-            urgency="Звичайна",
-            text="Ситуація у світі відносно спокійна; гільдія пропонує оплачувану охорону кур'єра між сусідніми ринками.",
+            title="Diplomatic Courier Escort",
+            category="Travel",
+            location="Capital",
+            state_uk=state_name_filter or "World",
+            patron="Chancellery",
+            reward="50 gp",
+            urgency="Normal",
+            text="The realm is relatively calm; the guild offers paid courier protection between neighboring markets.",
         ))
 
-    # Прийняті квести більше не підміняються як свіжі пропозиції — дошка
-    # активних справ доступна окремо. Повернути їх можна явним прагцем.
+    # Accepted quests are no longer re-offered as fresh listings — the
+    # active quests list is separate. Use an explicit flag to include them.
     board = sim.w.get("quests") or {}
     if not isinstance(board, dict):
         board = {}
@@ -797,7 +797,7 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
         for q in board["active"]:
             if not isinstance(q, dict):
                 continue
-            if sid_filter is not None and q.get("state_uk") not in (state_name_filter, "Світ"):
+            if sid_filter is not None and q.get("state_uk") not in (state_name_filter, "World"):
                 continue
             hooks.insert(0, dict(q, accepted=True))
 
@@ -815,7 +815,7 @@ def generate_quest_hooks(sim, state_id=None, limit=10, include_claimed=False, in
 
 
 def _quest_due(q, fallback):
-    """Безпечно читає due_tick: бите/нечислове значення не ламає expiry."""
+    """Safely read due_tick: malformed/non-numeric values do not break expiry."""
     try:
         v = q.get("due_tick", fallback) if isinstance(q, dict) else fallback
         if v is None or isinstance(v, bool):
@@ -826,14 +826,14 @@ def _quest_due(q, fallback):
 
 
 def _due_offset(hook):
-    """Термін виконання залежить від терміновості/ступеня квесту."""
+    """Deadline depends on quest urgency/severity."""
     urg = str((hook or {}).get("urgency") or "").lower()
     m = re.search(r"\d+", urg)
     sev = int(m.group(0)) if m else 0
     span = max(6, 20 - 2 * sev) if sev else 18
-    if any(k in urg for k in ("терміново", "висока", "облога", "окупація")):
+    if any(k in urg for k in ("urgent", "high", "siege", "occupation", "терміново", "висока", "облога", "окупація")):
         span = min(span, 12)
-    elif "звичайна" in urg:
+    elif "normal" in urg or "звичайна" in urg:
         span = max(span, 20)
     return max(3, min(60, span))
 
@@ -859,8 +859,8 @@ def _quest_store(sim):
 
 
 def _reward_zm(text):
-    """Парсить звичайні та групування суми: «120 зм», «1 200 зм», «1,200 зм»."""
-    m = re.search(r"(\d+(?:[\s,\u00a0]\d+)*)\s*зм", str(text or ""), re.IGNORECASE)
+    """Parse plain and grouped coin sums: '120 gp', '1 200 gp', '1,200 gp'."""
+    m = re.search(r"(\d+(?:[\s,\u00a0]\d+)*)\s*(?:gp|зм)", str(text or ""), re.IGNORECASE)
     if not m:
         return 0
     digits = re.sub(r"\D", "", m.group(1))
@@ -868,7 +868,7 @@ def _reward_zm(text):
 
 
 def _state_id_by_uk(sim, uk):
-    if uk in (None, "", "Світ", "Регіон"):
+    if uk in (None, "", "World", "Region", "Світ", "Регіон"):
         return None
     for sid, st in sim.states.items():
         if st.get("uk") == uk or st.get("name") == uk:
@@ -877,10 +877,10 @@ def _state_id_by_uk(sim, uk):
 
 
 def accept_quest(sim, quest_id, state_id=None):
-    """Бере квест із дошки в роботу; нагорода ще не виплачується."""
+    """Accept a quest from the board; reward is not paid yet."""
     board = _quest_store(sim)
     raw_id = str(quest_id)
-    # Повторне прийняття будь-якого вже заявленого ID заборонено.
+    # Re-accepting any already claimed ID is disallowed.
     for key in ("active", "completed", "expired"):
         for q in board[key]:
             if not isinstance(q, dict):
@@ -900,12 +900,12 @@ def accept_quest(sim, quest_id, state_id=None):
                  due_tick=tick + _due_offset(hook), status="active")
     board["active"].append(quest)
     board["claimed"].append(str(hook["id"]))
-    sim.log("gm", f"Прийнято квест «{quest['title']}» (нагорода {quest.get('reward', '—')}).")
+    sim.log("gm", f"Accepted quest '{quest['title']}' (reward {quest.get('reward', '—')}).")
     return quest
 
 
 def complete_quest(sim, quest_id, success=True):
-    """Завершує квест і списує/виплачує нагороду з казни відповідної держави."""
+    """Complete a quest and deduct/pay the reward from the sponsor state's treasury."""
     board = _quest_store(sim)
     quest = next((q for q in board["active"] if isinstance(q, dict) and
                   (str(q.get("id")) == str(quest_id) or str(q.get("quest_id")) == str(quest_id))), None)
@@ -924,13 +924,13 @@ def complete_quest(sim, quest_id, success=True):
         sim.states[sid]["treasury"] = available - paid
     note = ""
     if not success:
-        note = "Нагороду не виплачено: квест провалено."
+        note = "No reward paid: quest failed."
     elif not sid:
-        note = "Нагороду не виплачено: державу-замовника не знайдено."
+        note = "No reward paid: patron state not found."
     out = dict(quest, status="completed" if success else "failed",
                completed_tick=sim.tick_index(), paid_zm=int(paid), payment_note=note)
     board["completed"].append(out)
-    # Оновлюємо гаманець та репутацію D&D-партії
+    # Update D&D party purse and reputation
     p = ensure_party(sim)
     if success:
         p["gold_zm"] = round(float(p.get("gold_zm", 0.0)) + paid, 2)
@@ -938,25 +938,25 @@ def complete_quest(sim, quest_id, success=True):
             adjust_party_rep(sim, "state", sid, 10)
     elif sid:
         adjust_party_rep(sim, "state", sid, -8)
-    sim.log("gm", f"Квест «{quest['title']}»: {'успішно' if success else 'провал'}." +
-            (f" Виплачено {int(paid)} зм." if paid else " Нагороди не виплачено."))
+    sim.log("gm", f"Quest '{quest['title']}': {'completed' if success else 'failed'}." +
+            (f" Paid {int(paid)} gp." if paid else " No reward paid."))
     return out
 
 
 def expire_quests(sim):
-    """Закриває прострочені квести; викликається ГМ або перед звітом."""
+    """Close expired quests; called by GM or before reporting."""
     board = _quest_store(sim)
     t = sim.tick_index()
     expired = [q for q in board["active"] if isinstance(q, dict) and _quest_due(q, t + 1) <= t]
     for q in expired:
         board["active"].remove(q)
         board["expired"].append(dict(q, status="expired", expired_tick=t))
-        sim.log("gm", f"Термін квесту «{q.get('title', q.get('id', '—'))}» минув.")
+        sim.log("gm", f"Quest '{q.get('title', q.get('id', '—'))}' expired.")
     return len(expired)
 
 
 def generate_npc(sim, state_id=None, role=None):
-    """Генерує ім'я, риси та привід для NPC на основі лору й поточних подій."""
+    """Generate an NPC name, traits, and hook from lore and current events."""
     sid = None
     if state_id not in (None, "", "all"):
         try:
@@ -974,7 +974,7 @@ def generate_npc(sim, state_id=None, role=None):
     npcs = sim.w.get("npcs")
     if not isinstance(npcs, list):
         npcs = []
-    # Кожен виклик у межах одного тіка має давати нового NPC.
+    # Each call within the same tick should yield a distinct NPC.
     seed = (sim.w.get("meta") or {}).get("sim_seed", 1)
     rng = random.Random(f"{seed}-npc-{sim.tick_index()}-{sid}-{role_txt}-{len(npcs)}-{uuid.uuid4().hex[:8]}")
 
@@ -1006,43 +1006,43 @@ def generate_npc(sim, state_id=None, role=None):
             picked = rng.choice(pool)
             return dict(
                 name=str(picked["name"])[:64],
-                role=role_txt or str(picked.get("role") or "постать")[:64],
-                faction=str(picked.get("faction") or (st or {}).get("uk") or "Світ")[:80],
-                traits=list(picked.get("traits") or ["З нотаток Obsidian"]),
-                hook=str(picked.get("hook") or "Діє у цьому регіоні")[:180],
-                location=str(picked.get("location") or (sim.sname(sid) if sid is not None else "Світ"))[:80],
+                role=role_txt or str(picked.get("role") or "figure")[:64],
+                faction=str(picked.get("faction") or (st or {}).get("uk") or "World")[:80],
+                traits=list(picked.get("traits") or ["From Obsidian notes"]),
+                hook=str(picked.get("hook") or "Active in this region")[:180],
+                location=str(picked.get("location") or (sim.sname(sid) if sid is not None else "World"))[:80],
             )
 
     if isinstance(syllables, (list, tuple)) and len(syllables) >= 2 and syllables[0] and syllables[1]:
         name = str(rng.choice(syllables[0])) + str(rng.choice(syllables[1]))
     else:
-        name = "Мандрівник"
-    name = name.strip()[:64] or "Мандрівник"
-    roles = ["купець", "намісник", "лицар", "алхімік", "вісник", "розбійник", "жриця", "капітан"]
+        name = "Wanderer"
+    name = name.strip()[:64] or "Wanderer"
+    roles = ["merchant", "governor", "knight", "alchemist", "herald", "bandit", "priestess", "captain"]
     role_out = role_txt or rng.choice(roles)
-    traits = rng.sample(["дратливий", "завжди тримає слово", "борг гільдії", "таємний покровитель", "поранена рука",
-                         "любить ризик", "підозрілий до чужинців", "має вплив при дворі"], 2)
+    traits = rng.sample(["irritable", "always keeps their word", "in debt to a guild", "secret patron", "scarred hand",
+                         "thrill-seeker", "suspicious of strangers", "connected at court"], 2)
     try:
         hooks = generate_quest_hooks(sim, sid, limit=5)
     except Exception:
         hooks = []
-    hook = "Шукає роботу в найближчому місті"
+    hook = "Seeking work in the nearest city"
     if hooks:
         picked = rng.choice(hooks)
         hook = str((picked.get("title") if isinstance(picked, dict) else picked) or hook)[:160]
     candidates = [g.get("name") for g in (sim.w.get("guilds") or []) if isinstance(g, dict)] or \
-                 [x.get("uk") for x in sim.states.values() if isinstance(x, dict)] or ["Місцева громада"]
+                 [x.get("uk") for x in sim.states.values() if isinstance(x, dict)] or ["Local Community"]
     candidates = [str(x).strip()[:80] for x in candidates if str(x or "").strip()]
-    faction = rng.choice(candidates) if candidates else "Місцева громада"
+    faction = rng.choice(candidates) if candidates else "Local Community"
     return dict(name=name, role=role_out, faction=faction, traits=traits, hook=hook,
-                location=sim.sname(sid) if sid is not None else "Світ")
+                location=sim.sname(sid) if sid is not None else "World")
 
 
 # ---------------------------------------------------------------------------
-# Трекер D&D-партії гравців на карті світу, активи й генератор сцен
+# D&D player party tracker on the world map, assets, and scene generator
 # ---------------------------------------------------------------------------
 def ensure_party(sim):
-    """Повертає або ініціалізує об'єкт партії гравців у `world["party"]`."""
+    """Return or initialize the player party object in `world["party"]`."""
     w = sim.w
     p = w.get("party")
     if not isinstance(p, dict):
@@ -1057,7 +1057,7 @@ def ensure_party(sim):
     if bid not in sim.burgs:
         bid = default_bid
     b = sim.burgs.get(bid, {})
-    p["name"] = str(p.get("name") or "Загін Шукачів")[:80]
+    p["name"] = str(p.get("name") or "Seekers Company")[:80]
     p["burg_id"] = bid
     p["x"] = round(float(b.get("x", 0.0)), 1)
     p["y"] = round(float(b.get("y", 0.0)), 1)
@@ -1102,7 +1102,7 @@ def ensure_party(sim):
 
 
 def adjust_party_rep(sim, scope, target_id, delta):
-    """Змінює репутацію партії у державі або гільдії в межах [-100, +100]."""
+    """Adjust party reputation with a state or guild within [-100, +100]."""
     p = ensure_party(sim)
     sc = "guilds" if str(scope).lower().startswith("guild") else "states"
     key = str(target_id)
@@ -1118,7 +1118,7 @@ def adjust_party_rep(sim, scope, target_id, delta):
 
 def update_party(sim, name=None, level=None, mode=None, gold_delta=None, gold_zm=None,
                  supplies_delta=None, supplies_days=None, rep_scope=None, rep_target=None, rep_delta=None):
-    """Оновлює параметри загону гравців (назва, рівень, золото, припаси, репутація)."""
+    """Update party parameters (name, level, gold, supplies, reputation)."""
     p = ensure_party(sim)
     if name is not None and str(name).strip():
         p["name"] = str(name).strip()[:80]
@@ -1163,12 +1163,12 @@ def update_party(sim, name=None, level=None, mode=None, gold_delta=None, gold_zm
 
 
 def move_party(sim, to_burg_id, mode=None, consume_supplies=True):
-    """Переміщує токен партії до іншого міста, витрачає припаси й генерує сцену."""
+    """Move party token to another city, consume supplies, and generate a scene."""
     p = ensure_party(sim)
     cur_bid = p.get("burg_id")
     dst_bid = int(to_burg_id)
     if dst_bid not in sim.burgs:
-        raise ValueError("Місто призначення не знайдено")
+        raise ValueError("Destination city not found")
     eff_mode = str(mode) if (mode in MODES) else p.get("mode", "foot")
     route = travel_route(sim, cur_bid, dst_bid, mode=eff_mode) if cur_bid in sim.burgs else travel_route(sim, dst_bid, dst_bid, mode=eff_mode)
     dst_b = sim.burgs[dst_bid]
@@ -1188,7 +1188,7 @@ def move_party(sim, to_burg_id, mode=None, consume_supplies=True):
             p["supplies_days"] = 0.0
             gold_spent = round((route.get("cost_mm", 0) / 10000.0) * shortage_ratio, 2)
             p["gold_zm"] = round(max(0.0, float(p["gold_zm"]) - gold_spent), 2)
-        # Якщо партія має власний маєток у місті прибуття — поповнюються базові припаси
+        # If the party owns an estate in the destination city, refill basic supplies
         if any(a.get("kind") == "manor" and a.get("burg_id") == dst_bid for a in p.get("assets", [])):
             p["supplies_days"] = max(float(p["supplies_days"]), 14.0)
 
@@ -1202,28 +1202,28 @@ def move_party(sim, to_burg_id, mode=None, consume_supplies=True):
     p["log"].append(entry)
     if len(p["log"]) > 30:
         del p["log"][:len(p["log"]) - 30]
-    sim.log("party", f"Партія «{p['name']}» прибула до {dst_b['uk']} ({route['mode_name']}, {route['total_days']} дн., ризик {route['danger_score']}/100).",
+    sim.log("party", f"Party '{p['name']}' arrived in {dst_b['uk']} ({route['mode_name']}, {route['total_days']} d., risk {route['danger_score']}/100).",
             burg=dst_bid, state=dst_b["state"], sev=2)
     scene = generate_scene(sim, dst_bid, scene_kind="road" if days_used > 0 else "tavern")
     return dict(party=p, route=route, scene=scene, gold_spent_zm=gold_spent)
 
 
 def buy_party_asset(sim, kind, burg_id=None, name=None):
-    """Купує власний караван, корабель, таверну, маєток чи майстерню для партії."""
+    """Purchase a caravan, ship, tavern, estate, or workshop for the party."""
     p = ensure_party(sim)
     k = str(kind)
     spec = PARTY_ASSET_CATALOG.get(k)
     if not spec:
-        raise ValueError("Невідомий тип активу партії")
+        raise ValueError("Unknown party asset type")
     bid = int(burg_id) if burg_id not in (None, "") else p.get("burg_id")
     if bid not in sim.burgs:
-        raise ValueError("Місто для активу не знайдено")
+        raise ValueError("City for asset not found")
     b = sim.burgs[bid]
     if spec.get("port_only") and not b.get("port"):
-        raise ValueError("Корабель можна придбати лише у портовому місті")
+        raise ValueError("A ship can only be purchased in a port city")
     cost = float(spec["cost_zm"])
     if float(p.get("gold_zm", 0.0)) < cost:
-        raise ValueError(f"Недостатньо золота партії: потрібно {cost:.0f} зм")
+        raise ValueError(f"Insufficient party gold: {cost:.0f} gp required")
     p["gold_zm"] = round(float(p["gold_zm"]) - cost, 2)
     asset_name = str(name or f"{spec['name']} ({b['uk']})")[:80]
     aid = f"pa_{len(p['assets']) + 1}_{uuid.uuid4().hex[:5]}"
@@ -1236,17 +1236,17 @@ def buy_party_asset(sim, kind, burg_id=None, name=None):
     p["assets"].append(rec)
     if spec.get("mode_bonus"):
         p["mode"] = spec["mode_bonus"]
-    sim.log("party", f"Партія «{p['name']}» придбала актив: {asset_name} за {cost:.0f} зм.",
+    sim.log("party", f"Party '{p['name']}' purchased asset: {asset_name} for {cost:.0f} gp.",
             burg=bid, state=b["state"], sev=2)
     return dict(party=p, asset=rec)
 
 
 def generate_scene(sim, burg_id=None, scene_kind="auto"):
-    """Генерує контекстну D&D-сцену (таверна, тракт, двір намісника, чорний ринок) для ГМ."""
+    """Generate a contextual D&D scene (tavern, road, governor court, black market) for the GM."""
     p = ensure_party(sim)
     bid = int(burg_id) if burg_id not in (None, "") else p.get("burg_id")
     if bid not in sim.burgs:
-        raise KeyError("Місто не знайдено")
+        raise KeyError("City not found")
     b = sim.burgs[bid]
     sid = b["state"]
     st = sim.states[sid]
@@ -1271,74 +1271,74 @@ def generate_scene(sim, burg_id=None, scene_kind="auto"):
 
     seed = (sim.w.get("meta") or {}).get("sim_seed", 1)
     rng = random.Random(f"{seed}-scene-{sim.tick_index()}-{bid}-{kind}-{len(p.get('log', []))}")
-    npc = generate_npc(sim, state_id=sid, role={"tavern": "шинкар", "road": "капітан варти", "court": "радник намісника", "market": "контрабандист"}.get(kind, "купець"))
+    npc = generate_npc(sim, state_id=sid, role={"tavern": "innkeeper", "road": "guard captain", "court": "governor's advisor", "market": "smuggler"}.get(kind, "merchant"))
 
     if kind == "road":
-        title = f"Пригода на підходах до {b['uk']}"
+        title = f"Encounter on the Approaches to {b['uk']}"
         atmosphere = (
-            f"Шлях через {pr.get('uk', st['uk'])} під наглядом {('військових патрулів' if in_war else 'дорожньої варти')}. "
-            + ("Неподалік чутно облогову канонаду." if siege > 0 else "Узбіччя жваве від обозів.")
+            f"The road through {pr.get('uk', st['uk'])} is watched by {('military patrols' if in_war else 'road wardens')}. "
+            + ("Siege artillery echoes nearby." if siege > 0 else "Wagons crowd the roadside.")
         )
         checks = [
-            f"Уважність (Мудрість) DC {12 + (3 if in_war else 0)}: помітити засідку або зламаний міст завчасно.",
-            "Виживання (Мудрість) DC 13: знайти безпечний об'їзд або сліди контрабандистів.",
-            f"Переконливість (Харизма) DC {13 - (2 if rep >= 25 else 0)}: домовитися з вартовими переправи без хабара.",
+            f"Perception (Wisdom) DC {12 + (3 if in_war else 0)}: spot an ambush or broken bridge in time.",
+            "Survival (Wisdom) DC 13: find a safe detour or smuggler tracks.",
+            f"Persuasion (Charisma) DC {13 - (2 if rep >= 25 else 0)}: talk past the crossing guards without a bribe.",
         ]
         comp = rng.choice([
-            "Перекинутий купецький віз з цінним вантажем заблокував тракт перед мостом.",
-            "Загін розвідників вимагає грамоту або подвійне воєнне мито.",
-            "У сутінках біля дороги з'явилися сліди монстрів або дезертирів.",
+            "An overturned merchant wagon with valuable cargo blocks the road before the bridge.",
+            "A scout detachment demands travel papers or double war toll.",
+            "Tracks of monsters or deserters appear along the road at dusk.",
         ])
     elif kind == "court":
-        title = f"Аудієнція у твердині {b['uk']} ({pr.get('uk', st['uk'])})"
+        title = f"Audience at {b['uk']} Keep ({pr.get('uk', st['uk'])})"
         loy = float(gov.get("loyalty", 70.0))
         atmosphere = (
-            f"Палати {gov.get('name', 'місцевого управителя')} (лояльність короні: {loy:.0f}%). "
-            + ("Серед васалів шепочуться про заколот." if loy < 40 else "Пильна сторожа перевіряє кожного відвідувача.")
+            f"Halls of {gov.get('name', 'the local governor')} (crown loyalty: {loy:.0f}%). "
+            + ("Vassals whisper of rebellion." if loy < 40 else "Vigilant guards inspect every visitor.")
         )
         checks = [
-            "Проникливість (Мудрість) DC 14: розпізнати таємні наміри намісника та його фракції.",
-            "Історія / Шляхетство (Інтелект) DC 12: бездоганно звернутися за етикетом і гербом роду.",
-            f"Переконливість (Харизма) DC {15 - (2 if rep >= 30 else (-2 if rep <= -30 else 0))}: виторгувати доступ до складів чи казни.",
+            "Insight (Wisdom) DC 14: discern the hidden motives of the governor and their faction.",
+            "History / Nobility (Intelligence) DC 12: address the court with proper etiquette and heraldry.",
+            f"Persuasion (Charisma) DC {15 - (2 if rep >= 30 else (-2 if rep <= -30 else 0))}: negotiate access to storehouses or treasury.",
         ]
         comp = rng.choice([
-            "Під час аудієнції прибуває гонець із тривожним донесенням про ворожі війська.",
-            "Намісник таємно пропонує партії угоду в обхід центральної влади.",
-            "У приймальні партію впізнає агент місцевої гільдії.",
+            "Mid-audience, a courier bursts in with urgent news of enemy forces.",
+            "The governor secretly offers the party a deal behind the crown's back.",
+            "A local guild agent recognizes the party in the antechamber.",
         ])
     elif kind == "market":
         has_bm = "black_market" in blds
-        title = f"{'Тіньові ряди Чорного ринку' if has_bm else 'Великий торг'} у {b['uk']}"
+        title = f"{'Shadow Stalls of the Black Market' if has_bm else 'Grand Bazaar'} in {b['uk']}"
         food_i = round(sim.price_index("food", sid), 2)
         atmosphere = (
-            f"На ринку {mk.get('uk', b['uk'])} індекс їжі {food_i}x. "
-            + ("Під прилавками шепочуть про заборонені товари та підроблені грамоти." if has_bm else "Купці активно сперечаються про свіжі тарифи.")
+            f"At {mk.get('uk', b['uk'])} market, food index is {food_i}x. "
+            + ("Under-the-counter whispers trade in contraband and forged charters." if has_bm else "Merchants haggle fiercely over fresh tariffs.")
         )
         checks = [
-            "Розслідування (Інтелект) DC 13: вирахувати, хто скуповує дефіцитний товар або керує контрабандою.",
-            "Спритність рук / Скритність (Спритність) DC 14: прослизнути до закритого аукціону або вберегти гаманець.",
-            "Залякування / Торгівля (Харизма) DC 13: збити націнку або отримати секретну знижку.",
+            "Investigation (Intelligence) DC 13: track who is cornering scarce goods or running smuggling.",
+            "Sleight of Hand / Stealth (Dexterity) DC 14: slip into a closed auction or guard your purse.",
+            "Intimidation / Persuasion (Charisma) DC 13: cut the markup or earn a secret discount.",
         ]
         comp = rng.choice([
-            "Міська варта раптово перекриває площу з обшуком контрабанди.",
-            "Таємничий посередник шукає кур'єрів, щоб переправити вантаж через зону ембарго.",
-            "На ринку з'явився підроблений товар із тавром відомого торгового дому.",
+            "The city watch suddenly cordons off the square for a contraband sweep.",
+            "A mysterious broker seeks couriers to move cargo across an embargo zone.",
+            "Counterfeit goods bearing a famous merchant house's stamp surface at the stalls.",
         ])
     else:
-        title = f"Вечір у таверні міста {b['uk']}"
+        title = f"Evening at a Tavern in {b['uk']}"
         atmosphere = (
-            f"Тепла зала в {b['uk']} ({st['uk']}); репутація загону тут: {rep:+d}. "
-            + ("У кутку тихо сперечаються біженці з прикордоння." if sim.w.get("migration_flows") else "Мандрівники обмінюються новинами з трактів.")
+            f"A warm common room in {b['uk']} ({st['uk']}); party reputation here: {rep:+d}. "
+            + ("Borderland refugees argue quietly in the corner." if sim.w.get("migration_flows") else "Travelers swap news from the high roads.")
         )
         checks = [
-            "Харизма (Виступ / Переконливість) DC 11: розпитати завсідників про таємниці міста й заробити безкоштовний постій.",
-            "Спостережливість (Мудрість) DC 13: помітити шпигуна, що підслуховує біля вогнища.",
-            "Атлетика / Статура DC 12: виграти дружню суперечку або витримати місцевий міцний трунок.",
+            "Charisma (Performance / Persuasion) DC 11: question regulars for city secrets and earn free lodging.",
+            "Perception (Wisdom) DC 13: spot a spy eavesdropping by the hearth.",
+            "Athletics / Constitution DC 12: win a friendly wager or stomach the local strong brew.",
         ]
         comp = rng.choice([
-            "Змучений гонець кидає на стіл запечатаний лист і падає без свідомості.",
-            "Шинкар благає влагодити бійку між найманцями двох суперницьких держав.",
-            "До столика підсідає знайомий замовник із новим терміновим дорученням.",
+            "An exhausted courier slams a sealed letter onto the table and collapses.",
+            "The innkeeper begs the party to break up a brawl between mercenaries of rival states.",
+            "A familiar patron slips into the booth with an urgent new commission.",
         ])
 
     return dict(

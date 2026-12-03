@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Генератор подій: природа, хвороби, економіка, політика, магія."""
+"""Event generator: nature, plagues, economy, politics, and magic."""
 import copy
 import math
 
@@ -7,9 +7,9 @@ from . import lore_data as LD
 from .engine import clamp
 from . import politics as PO
 
-SEV_WORD = {1: "помірна", 2: "серйозна", 3: "катастрофічна"}
+SEV_WORD = {1: "moderate", 2: "severe", 3: "catastrophic"}
 
-# Резервні ідентифікатори товарів (якщо LD.GOOD_IDS ще не додано іншою гілкою).
+# Fallback good IDs (if LD.GOOD_IDS is not populated by another branch).
 GOOD_WOOD = PO.good_id("Wood", 1)
 GOOD_FISH = PO.good_id("Fish", 11)
 GOOD_WHALES = PO.good_id("Whales", 37)
@@ -38,7 +38,7 @@ def _cfg(sim, key, default):
 
 
 def _num(value, default=0.0):
-    """Скінченне число або fallback (захист від NaN/inf зі збережень і конфігу)."""
+    """Finite number or fallback (guards against NaN/inf from saves and config)."""
     try:
         f = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -55,14 +55,14 @@ def _int(value, default=0, lo=None, hi=None):
     return iv
 
 
-# Поля держави, які дозволено змінювати negative/positive дельтою з вибору події.
+# State fields allowed to be modified by negative/positive deltas from an event choice.
 _STATE_EFFECT_KEYS = {
     "treasury", "debt", "stability", "legitimacy", "tech", "food_sat", "lux_sat",
     "alert", "readiness", "war_exhaustion", "prod_dev", "tax_mult",
 }
 _FLAT_ADD_KEYS = ("stability", "legitimacy", "treasury", "food_sat", "lux_sat", "mort")
 _FLAT_MULT_KEYS = ("prod_agri", "prod_all", "rebuild", "trade")
-# Дозволені ключі модифікаторів за областю застосування.
+# Allowed modifier keys by scope.
 _MOD_KEYS = {
     "state": {"prod_all", "prod_agri", "prod_g", "rebuild", "mort", "stab", "util_need",
               "tax", "war_power", "pop_growth", "trade", "tariff", "food_need"},
@@ -88,7 +88,7 @@ def _mod_key_ok(sim, scope, key):
 
 
 def _canon_id(registry, value):
-    """Повертає канонічний ключ реєстру (підтримує рядки зі збережень)."""
+    """Return canonical registry key (supports string keys from saves)."""
     if isinstance(value, bool):
         return None
     try:
@@ -128,7 +128,7 @@ def _mod_target(sim, scope, value):
 
 
 def _target_for_scope(sim, scope, target):
-    """Перевіряє ціль події проти реєстру відповідної області."""
+    """Validate event target against the corresponding scope registry."""
     if scope == "state":
         sid = _canon_id(sim.states, target)
         return sid if sid is not None and not sim.states[sid].get("extinct") else None
@@ -140,7 +140,7 @@ def _target_for_scope(sim, scope, target):
 
 
 def _event_budget(sim, reserve=True):
-    """Лічильник подій поточного місяця; None = обмеження не встановлено."""
+    """Current month's event count; None = no limit set."""
     budget = sim.w.get("_event_budget")
     if not isinstance(budget, dict) or budget.get("tick") != sim.tick_index():
         return None
@@ -180,7 +180,7 @@ def _wchoice(rng, items, weights):
 
 
 def _reconcile_event_seq(w, active):
-    """Підтягує лічильник UID до наявних подій (у тому числі після завантаження)."""
+    """Sync UID counter with existing events (including after load)."""
     max_uid = _int(w.get("_event_seq", 0), 0, 0, 10 ** 9)
     for ev in active:
         if not isinstance(ev, dict):
@@ -201,7 +201,7 @@ def step_events(sim, rng):
             active.append(e)
     w["active_events"] = active
     _reconcile_event_seq(w, active)
-    # похідні риси правителя мають бути готові до торгівлі в цьому ж місяці
+    # derived ruler traits must be ready before trade in the same month
     PO.sync_ruler_fields(sim)
     step_epidemics(sim, rng)
     event_rate = clamp(_num(_cfg(sim, "event_rate", 1.0), 1.0), 0.0, 100.0)
@@ -235,7 +235,7 @@ def step_events(sim, rng):
         candidates = [(k, wt) for k, wt in candidates if k != key]
         if key is None or rng.random() >= base_p:
             continue
-        # Якщо подія не знайшла ціль — вага перерозподіляється на інші події.
+        # If an event finds no valid target, its weight redistributes to other events.
         if fire(sim, rng, key) is True:
             fired += 1
 
@@ -248,10 +248,10 @@ def _spec_range(raw, default, lo, hi):
 
 
 def fire(sim, rng, key, target=None, sev=None, _nested=False):
-    """Сумісний вхід: True = подія відбулася, False = цілі/обробника немає.
+    """Compatible entry point: True = event occurred, False = no valid target/handler.
 
-    `_nested` позначає події, викликані іншими подіями (напр., переворот): вони
-    підлягають тому самому місячному бюджету, що й звичайні події.
+    `_nested` marks events triggered by other events (e.g. a coup): they
+    share the same monthly budget as regular events.
     """
     spec = LD.EVENT_TABLE.get(key)
     if not isinstance(spec, dict):
@@ -295,7 +295,7 @@ def pick_target(sim, rng, key, scope):
             st = sim.states[s]
             pop = _num(sim.acc.get("pop", {}).get(s, st.get("pop_cache", 1)), 1.0)
             wt = math.sqrt(max(pop, 1.0))
-            if key in ("undead_incursion", "monster_horde", "black_rust") and st.get("continent") == "Кірос":
+            if key in ("undead_incursion", "monster_horde", "black_rust") and st.get("continent") in ("Кірос", "Kiros"):
                 wt *= 3.5
             if key == "black_rust" and st.get("name") == "Galg":
                 wt *= 4.0
@@ -379,7 +379,7 @@ def _clamp_state_effect(sim, key, value):
 
 
 def _prepare_choice_state(sim, st, *effect_dicts):
-    """Готує безпечні дельти; повертає None, якщо будь-яке поле хибне."""
+    """Prepare safe deltas; return None if any field is invalid."""
     changes, debt_delta = {}, 0.0
 
     def current(key):
@@ -405,7 +405,7 @@ def _prepare_choice_state(sim, st, *effect_dicts):
                 return None
             new = cur + delta
             if key == "treasury" and new < 0:
-                # Як і у звичайному фінансовому шляху: дефіцит іде в борг.
+                # Same as the regular financial path: deficit goes to debt.
                 debt_delta += -new
                 new = 0.0
             changes[key] = round(_clamp_state_effect(sim, key, new), 4)
@@ -420,7 +420,7 @@ def _prepare_choice_state(sim, st, *effect_dicts):
 
 
 def apply_event_choice(sim, uid, choice_id):
-    """Застосовує вибір GM до активної події. Повертає False нічого не змінивши."""
+    """Apply GM choice to an active event. Returns False without modifying anything if invalid."""
     w = sim.w
     active = w.get("active_events", [])
     ev = next((e for e in active if isinstance(e, dict) and str(e.get("uid")) == str(uid)), None)
@@ -462,10 +462,10 @@ def apply_event_choice(sim, uid, choice_id):
     mods = [mod_eff] if isinstance(mod_eff, dict) else list(mod_eff or [])
     if any(not isinstance(m, dict) or not m.get("key") for m in mods):
         return False
-    # Плоска схема з LD.EVENT_CHOICES: адитивні дельти та мультиплікатори.
+    # Flat schema from LD.EVENT_CHOICES: additive deltas and multipliers.
     flat = {k: v for k, v in effects.items() if k in _FLAT_ADD_KEYS or k in _FLAT_MULT_KEYS}
     if set(st_eff or {}) & set(flat):
-        return False  # подвійне застосування того самого поля
+        return False  # double-application of the same field
     if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v))
            for v in flat.values()):
         return False
@@ -531,7 +531,7 @@ def apply_event_choice(sim, uid, choice_id):
                     return False
                 rel_delta = clamp(raw, -100.0, 100.0)
 
-    # Усе перевірено — застосовуємо.
+    # Everything validated — apply.
     for key, value in changes.items():
         st[key] = value
     for scope, mid, key, val, months, kind in ready_mods:
@@ -541,7 +541,7 @@ def apply_event_choice(sim, uid, choice_id):
         a, b = _canon_id(sim.states, pair[0]), _canon_id(sim.states, pair[1])
         PO.rel_add(sim, a, b, rel_delta)
 
-    text = journal or f"{choice.get('label', choice_id)}: наслідки події «{ev.get('title', ev.get('key'))}» застосовано."
+    text = journal or f"{choice.get('label', choice_id)}: outcomes of event '{ev.get('title', ev.get('key'))}' applied."
     sev = _int(ev.get("sev", 1), 1, 1, 3)
     sim.log("event_choice", text, event=ev.get("key"), choice=choice_id, uid=uid, states=states, sev=sev)
     ev["resolved"] = True
@@ -550,10 +550,10 @@ def apply_event_choice(sim, uid, choice_id):
     return True
 
 
-# ---------------------------------------------------------------- хендлери
+# ---------------------------------------------------------------- handlers
 def h_drought(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "prod_agri", 1 - 0.12 * sev, dur, "drought")
-    text = f"{SEV_WORD[sev].capitalize()} посуха в державі {sim.sname(s)}: врожаї впадуть на {int(12*sev)} % ({dur} міс.)."
+    text = f"{SEV_WORD[sev].capitalize()} drought in {sim.sname(s)}: harvests fall by {int(12*sev)}% ({dur} mo)."
     _record(sim, "drought", "state", sim.sname(s), sev, dur, text, [s])
 
 
@@ -562,19 +562,19 @@ def h_flood(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "rebuild", 1 + 0.5 * sev, dur + 3, "flood")
     sim.add_mod("state", s, "mort", 0.0006 * sev, dur, "flood", kind="add")
     _record(sim, "flood", "state", sim.sname(s), sev, dur,
-            f"Повінь у державі {sim.sname(s)} ({SEV_WORD[sev]}): знищені поля й мости, зростає попит на будматеріали.", [s])
+            f"Flood in {sim.sname(s)} ({SEV_WORD[sev]}): fields and bridges destroyed, construction demand surges.", [s])
 
 
 def h_bumper(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "prod_agri", 1 + 0.12 * sev, dur, "bumper")
     _record(sim, "bumper_harvest", "state", sim.sname(s), sev, dur,
-            f"Рясний врожай у державі {sim.sname(s)}: ціни на їжу підуть донизу.", [s])
+            f"Bumper harvest in {sim.sname(s)}: food prices will decline.", [s])
 
 
 def h_locusts(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "prod_agri", 1 - 0.17 * sev, dur, "locusts")
     sim.add_mod("state", s, "stab", -1.5 * sev, dur, "locusts", kind="add")
-    _record(sim, "locusts", "state", sim.sname(s), sev, dur, f"Нашестя сарани в державі {sim.sname(s)}: поля спустошені.", [s])
+    _record(sim, "locusts", "state", sim.sname(s), sev, dur, f"Locust swarm in {sim.sname(s)}: fields devastated.", [s])
 
 
 def h_winter(sim, rng, s, sev, dur):
@@ -582,7 +582,7 @@ def h_winter(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "mort", 0.0008 * sev, dur, "winter", kind="add")
     sim.add_mod("state", s, "prod_agri", 1 - 0.05 * sev, dur, "winter")
     _record(sim, "harsh_winter", "state", sim.sname(s), sev, dur,
-            f"Люта зима в державі {sim.sname(s)}: різко зростає попит на паливо й одяг.", [s])
+            f"Harsh winter in {sim.sname(s)}: fuel and clothing demand spikes sharply.", [s])
 
 
 def h_storm(sim, rng, mid, sev, dur):
@@ -592,7 +592,7 @@ def h_storm(sim, rng, mid, sev, dur):
         m["stock"][g] = m["stock"].get(g, 0.0) * (1 - 0.06 * sev)
     sid = sim.market_state[mid]
     _record(sim, "sea_storm", "market", m["uk"], sev, dur,
-            f"Морська буря біля порту {m['uk']} ({sim.sname(sid)}): судна затримані, торгівля сповільнюється.", [sid])
+            f"Sea storm near port {m['uk']} ({sim.sname(sid)}): ships delayed, trade slows.", [sid])
 
 
 def h_quake(sim, rng, bid, sev, dur):
@@ -602,7 +602,7 @@ def h_quake(sim, rng, bid, sev, dur):
     sim.add_mod("burg", bid, "rebuild", 1 + 1.2 * sev, dur + 4, "quake")
     sim.add_mod("burg", bid, "mort", 0.002 * sev, 3, "quake", kind="add")
     _record(sim, "earthquake", "burg", sim.bname(bid), sev, dur,
-            f"Землетрус у місті {sim.bname(bid)} ({sim.sname(b['state'])}): {SEV_WORD[sev]} руйнування.", [b["state"]], burg=bid)
+            f"Earthquake in {sim.bname(bid)} ({sim.sname(b['state'])}): {SEV_WORD[sev]} destruction.", [b["state"]], burg=bid)
 
 
 def h_volcano(sim, rng, mk, sev, dur):
@@ -613,7 +613,7 @@ def h_volcano(sim, rng, mk, sev, dur):
     sid = mk["state"]
     sim.add_mod("state", sid, "prod_agri", 1 - 0.07 * sev, dur, "ash")
     _record(sim, "volcano", "marker", mk["name"], sev, dur,
-            f"Виверження вулкана {mk['name']}: попіл накрив {len(near)} міст держави {sim.sname(sid)}.", [sid])
+            f"Volcanic eruption at {mk['name']}: ash blanketed {len(near)} cities in {sim.sname(sid)}.", [sid])
 
 
 def h_wildfire(sim, rng, bid, sev, dur):
@@ -623,7 +623,7 @@ def h_wildfire(sim, rng, bid, sev, dur):
     sim.add_mod("burg", bid, "prod_all", 1 - 0.1 * sev, dur, "fire")
     sim.add_mod("burg", bid, "rebuild", 1 + 0.8 * sev, dur + 3, "fire")
     _record(sim, "wildfire", "burg", sim.bname(bid), sev, dur,
-            f"Велика пожежа у {sim.bname(bid)} ({sim.sname(b['state'])}): згоріли склади деревини.", [b["state"]], burg=bid)
+            f"Great fire in {sim.bname(bid)} ({sim.sname(b['state'])}): timber warehouses burned.", [b["state"]], burg=bid)
 
 
 def h_plague(sim, rng, mid, sev, dur):
@@ -644,7 +644,7 @@ def h_plague(sim, rng, mid, sev, dur):
         markets={mid: 0.85},
         visited=[mid],
         max_markets=max_mk,
-        name=rng.choice(["Сіра пошесть", "Червоний кашель", "Чорна лихоманка", "Жовта волога", "Пошесть Трьох Місяців"]),
+        name=rng.choice(["Gray Blight", "Crimson Cough", "Black Fever", "Yellow Damp", "Three-Moons Plague"]),
         start=t,
         end=t + dur + 2,
     )
@@ -654,7 +654,7 @@ def h_plague(sim, rng, mid, sev, dur):
     m = sim.markets[mid]
     sid = sim.market_state[mid]
     _record(sim, "plague", "market", m["uk"], sev, dur,
-            f"У {m['uk']} ({sim.sname(sid)}) спалахнула епідемія «{ep['name']}» ({SEV_WORD[sev]}).", [sid], market=mid)
+            f"Outbreak of '{ep['name']}' in {m['uk']} ({sim.sname(sid)}) ({SEV_WORD[sev]}).", [sid], market=mid)
 
 
 def step_epidemics(sim, rng):
@@ -667,7 +667,7 @@ def step_epidemics(sim, rng):
     for ep in list(eps):
         if t > ep.get("end", t) + 4:
             eps.remove(ep)
-            sim.log("disease", f"Епідемія «{ep['name']}» згасла.", sev=1)
+            sim.log("disease", f"Epidemic '{ep['name']}' has subsided.", sev=1)
             continue
         visited = set(ep.get("visited") or ep["markets"].keys())
         max_mk = int(ep.get("max_markets", 3 + ep.get("sev", 2) * 3))
@@ -694,7 +694,7 @@ def step_epidemics(sim, rng):
                         new[other] = round(inten * 0.65, 3)
                         visited.add(other)
                         imm[other] = t + 24
-                        sim.log("disease", f"Епідемія «{ep['name']}» дісталася {sim.markets[other]['uk']}.", market=other,
+                        sim.log("disease", f"Epidemic '{ep['name']}' reached {sim.markets[other]['uk']}.", market=other,
                                 states=[sim.market_state[other]], sev=2)
             ep["markets"][mid] = inten * (0.72 if t < ep["end"] else 0.45)
         ep["markets"].update(new)
@@ -702,14 +702,14 @@ def step_epidemics(sim, rng):
         ep["markets"] = {k: v for k, v in ep["markets"].items() if v > 0.10}
         if not ep["markets"]:
             eps.remove(ep)
-            sim.log("disease", f"Епідемія «{ep['name']}» згасла.", sev=1)
+            sim.log("disease", f"Epidemic '{ep['name']}' has subsided.", sev=1)
 
 
 def h_murrain(sim, rng, s, sev, dur):
     for g in MURRAIN_GOODS:
         sim.add_mod("state", s, f"prod_g{g}", 1 - 0.2 * sev, dur, "murrain")
     _record(sim, "cattle_murrain", "state", sim.sname(s), sev, dur,
-            f"Мор худоби в державі {sim.sname(s)}: дорожчають м'ясо, шкіра, коні.", [s])
+            f"Cattle murrain in {sim.sname(s)}: meat, leather, and horses grow scarcer.", [s])
 
 
 def h_goldrush(sim, rng, bid, sev, dur):
@@ -719,7 +719,7 @@ def h_goldrush(sim, rng, bid, sev, dur):
     sim.add_mod("burg", bid, f"prod_g{GOOD_GOLD}", 1 + 0.7 * sev, dur, "goldrush")
     sim.add_mod("burg", bid, "pop_growth", 1.5, dur, "goldrush")
     _record(sim, "gold_rush", "burg", sim.bname(bid), sev, dur,
-            f"Золота лихоманка біля {sim.bname(bid)} ({sim.sname(b['state'])}): старателі стікаються до нових розсипів.",
+            f"Gold rush near {sim.bname(bid)} ({sim.sname(b['state'])}): prospectors flock to new placers.",
             [b["state"]], burg=bid)
 
 
@@ -729,7 +729,7 @@ def h_mine(sim, rng, bid, sev, dur):
         sim.add_mod("burg", bid, f"prod_g{g}", 1 - 0.3 * sev, dur, "mine")
     sim.add_mod("burg", bid, "mort", 0.001 * sev, 2, "mine", kind="add")
     _record(sim, "mine_collapse", "burg", sim.bname(bid), sev, dur,
-            f"Обвал у копальнях {sim.bname(bid)} ({sim.sname(b['state'])}): видобуток руди зупинено.", [b["state"]], burg=bid)
+            f"Mine collapse at {sim.bname(bid)} ({sim.sname(b['state'])}): ore extraction halted.", [b["state"]], burg=bid)
 
 
 def h_piracy(sim, rng, mid, sev, dur):
@@ -741,14 +741,14 @@ def h_piracy(sim, rng, mid, sev, dur):
             cnt += 1
     sid = sim.market_state[mid]
     _record(sim, "piracy_surge", "market", m["uk"], sev, dur,
-            f"Сплеск піратства біля {m['uk']} ({sim.sname(sid)}): під ударом {cnt} морських маршрутів.", [sid], market=mid)
+            f"Piracy surge near {m['uk']} ({sim.sname(sid)}): {cnt} sea lanes threatened.", [sid], market=mid)
 
 
 def h_bandits(sim, rng, s, sev, dur):
     for mid in [m for m, st in sim.market_state.items() if st == s]:
         sim.add_mod("market", mid, "trade", 1 - 0.14 * sev, dur, "bandits")
     _record(sim, "bandit_roads", "state", sim.sname(s), sev, dur,
-            f"Розбійники на шляхах держави {sim.sname(s)}: купці вимагають ескорту, торгівля сповільнюється.", [s])
+            f"Bandits on the roads of {sim.sname(s)}: merchants demand armed escorts, trade slows.", [s])
 
 
 def h_panic(sim, rng, mid, sev, dur):
@@ -761,14 +761,14 @@ def h_panic(sim, rng, mid, sev, dur):
         sim.add_mod("market", mid, f"price_g{g}", 1 + 0.4 * sev, dur, "panic")
     sid = sim.market_state[mid]
     _record(sim, "market_panic", "market", m["uk"], sev, dur,
-            f"Паніка на ринку {m['uk']}: скупка ({', '.join(LD.good_uk(g, sim.goods) for g in gs)}) розганяє ціни.", [sid], market=mid)
+            f"Market panic in {m['uk']}: hoarding ({', '.join(LD.good_uk(g, sim.goods) for g in gs)}) drives prices up.", [sid], market=mid)
 
 
 def h_strike(sim, rng, bid, sev, dur):
     b = sim.burgs[bid]
     sim.add_mod("burg", bid, "prod_all", 1 - 0.3 * sev, dur, "strike")
     _record(sim, "guild_strike", "burg", sim.bname(bid), sev, dur,
-            f"Ремісники {sim.bname(bid)} ({sim.sname(b['state'])}) оголосили страйк.", [b["state"]], burg=bid)
+            f"Artisans of {sim.bname(bid)} ({sim.sname(b['state'])}) went on strike.", [b["state"]], burg=bid)
 
 
 def h_boom(sim, rng, mid, sev, dur):
@@ -776,20 +776,20 @@ def h_boom(sim, rng, mid, sev, dur):
     sim.add_mod("market", mid, "trade", 1 + 0.3 * sev, dur, "boom")
     sid = sim.market_state[mid]
     sim.states[sid]["income_once"] = sim.states[sid].get("income_once", 0.0) + sim.states[sid]["rev0"] * 0.05 * sev
-    _record(sim, "trade_boom", "market", m["uk"], sev, dur, f"Торговий бум на ринку {m['uk']} ({sim.sname(sid)}).", [sid], market=mid)
+    _record(sim, "trade_boom", "market", m["uk"], sev, dur, f"Trade boom at {m['uk']} ({sim.sname(sid)}).", [sid], market=mid)
 
 
 def h_tech(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "prod_all", 1 + 0.03 * sev, dur, "tech")
     _bump_tech(sim, s, 1 + 0.02 * sev)
     _record(sim, "tech_advance", "state", sim.sname(s), sev, dur,
-            f"Майстри держави {sim.sname(s)} зробили відкриття: зростає продуктивність ремесел.", [s])
+            f"Craftsmen of {sim.sname(s)} made a breakthrough: craft productivity rises.", [s])
 
 
 def h_caravan(sim, rng, ei, sev, dur):
     e = sim.edges[ei]
     sim.add_mod("edge", ei, "trade", 0.4, dur, "caravan")
-    # Каравани, що вже в дорозі на цій ділянці, втрачають частину вантажу одразу.
+    # Caravans already in transit on this segment lose part of their cargo immediately.
     lost = 0
     for c in getattr(sim, "caravans", []) or []:
         if not isinstance(c, dict) or int(c.get("next_edge", -1)) != int(ei):
@@ -797,22 +797,22 @@ def h_caravan(sim, rng, ei, sev, dur):
         c["qty"] = max(0.0, float(c.get("qty", 0.0) or 0.0) * 0.5)
         lost += 1
     a, b = sim.markets[e["a"]], sim.markets[e["b"]]
-    extra = f" Постраждало караванів: {lost}." if lost else ""
+    extra = f" Caravans hit: {lost}." if lost else ""
     _record(sim, "caravan_lost", "edge", f"{a['uk']}–{b['uk']}", sev, dur,
-            f"Пограбовано великий караван між {a['uk']} та {b['uk']}.{extra}", [sim.market_state[e["a"]], sim.market_state[e["b"]]])
+            f"Major caravan raided between {a['uk']} and {b['uk']}.{extra}", [sim.market_state[e["a"]], sim.market_state[e["b"]]])
 
 
 def h_succession(sim, rng, s, sev, dur):
     st = sim.states[s]
     sim.add_mod("state", s, "stab", -3 * sev, dur, "succession", kind="add")
     st["legitimacy"] = clamp(st["legitimacy"] - 6 * sev, 10, 100)
-    _record(sim, "succession_crisis", "state", st["uk"], sev, dur, f"Криза престолонаслідування в державі {st['uk']}.", [s])
+    _record(sim, "succession_crisis", "state", st["uk"], sev, dur, f"Succession crisis in {st['uk']}.", [s])
 
 
 def h_conspiracy(sim, rng, s, sev, dur):
     st = sim.states[s]
     sim.add_mod("state", s, "stab", -2 * sev, dur, "conspiracy", kind="add")
-    _record(sim, "noble_conspiracy", "state", st["uk"], sev, dur, f"Змова знаті в державі {st['uk']} загрожує двору.", [s])
+    _record(sim, "noble_conspiracy", "state", st["uk"], sev, dur, f"Noble conspiracy in {st['uk']} threatens the court.", [s])
     if sev == 3 and rng.random() < 0.3:
         fire(sim, rng, "coup", target=s, sev=2, _nested=True)
 
@@ -827,7 +827,7 @@ def h_revolt(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "stab", -2 * sev, dur, "revolt", kind="add")
     for u in st["army"]:
         st["army"][u] = int(st["army"][u] * (1 - 0.02 * sev))
-    _record(sim, "peasant_revolt", "state", st["uk"], sev, dur, f"Селянський заколот у державі {st['uk']} ({SEV_WORD[sev]}).", [s])
+    _record(sim, "peasant_revolt", "state", st["uk"], sev, dur, f"Peasant revolt in {st['uk']} ({SEV_WORD[sev]}).", [s])
     if sev == 3 and st["stability"] < 35 and len(bl) > 4 and rng.random() < 0.4:
         cands = [b for b in bl if not sim.burgs[b]["capital"]]
         if cands:
@@ -835,7 +835,7 @@ def h_revolt(sim, rng, s, sev, dur):
 
 
 def secede(sim, rng, bid):
-    """Відокремлення міста разом із провінцією, а не лише одного burg."""
+    """Secede a city together with its province, not just an isolated burg."""
     w = sim.w
     b = sim.burgs.get(bid)
     if not b or b["state"] not in sim.states:
@@ -845,14 +845,14 @@ def secede(sim, rng, bid):
     nid = max(sim.states) + 1 if sim.states else 1
     while nid in sim.states:
         nid += 1
-    name = f"Вільне місто {b['uk']}"
+    name = f"Free City of {b['uk']}"
 
     pr = sim.provinces.get(b.get("province"))
     transferred = list(pr.get("burgs", [])) if pr else []
     if bid not in transferred:
         transferred.append(bid)
     transfer_set = set(transferred)
-    # Спочатку переносимо столицю старої держави, інакше вона "їде" разом із провінцією.
+    # Move the old state's capital first, otherwise it would drift along with the province.
     old_cap = so.get("capital")
     if old_cap in transfer_set:
         remaining = [x for x in sim.state_burgs.get(old, []) if x not in transfer_set and x in sim.burgs]
@@ -879,20 +879,20 @@ def secede(sim, rng, bid):
     army0 = dict(army)
     raw_up = sum(n * PO.UNIT_POWER.get(u, 1.0) for u, n in army.items())
     army_cost = (rev0 * 0.35 / raw_up) if raw_up > 0 else _num(so.get("army_cost", 0.0), 0.0)
-    ns = copy.deepcopy(so)  # вкладені словники/списки не повинні бути спільними зі старою державою
+    ns = copy.deepcopy(so)  # nested dicts/lists must not be shared with the old state
     ns.update(id=nid, name=f"Free {b['name']}", full_name=f"Free City of {b['name']}", uk=name,
-              prefix_uk="Вільне місто", capital=bid, neighbors=[old], army=army, army0=army0,
+              prefix_uk="Free City", capital=bid, neighbors=[old], army=army, army0=army0,
               army_cost=army_cost, rev0=rev0, treasury=rev0 * 6.0, debt=0.0,
               stability=55.0, legitimacy=60.0, war_exhaustion=0.0, truce={}, mercs=[],
               diplo_labels={}, known=False, form="Republic", extinct=False,
-              ruler=dict(name="Міська рада", age=None, traits=["mercantile", "cautious"], collective=True),
+              ruler=dict(name="City Council", age=None, traits=["mercantile", "cautious"], collective=True),
               campaigns=[], income_once=0.0, alert=max(1.0, _num(so.get("alert", 1.0), 1.0)),
               prod_dev=_num(so.get("prod_dev", 1.0), 1.0), tech=_num(so.get("tech", 1.0), 1.0))
     ns["pop_cache"] = _num(b.get("pop", 0.0), 0.0) + _num(b.get("rural", 0.0), 0.0)
     w.setdefault("states", {})[nid] = ns
     sim.states = w["states"]
 
-    # Провінція повністю переходить до нової держави разом із ядром.
+    # The province transfers completely to the new state along with its core.
     if pr:
         pr.update(state=nid, core_state=nid, occupied_by=None, siege=0.0, assimilation=0)
         gov = pr.get("governor")
@@ -915,12 +915,12 @@ def secede(sim, rng, bid):
         rel = -60 if s2 == old else rng.uniform(-10, 20)
         lo, hi = min(s2, nid), max(s2, nid)
         w.setdefault("relations", {}).setdefault(lo, {})[hi] = rel
-    # Оновлюємо всі кеші володінь, щоб нова держава одразу мала провінцію/міста.
+    # Refresh all ownership caches so the new state immediately owns the province/cities.
     sim.refresh_ownership()
     PO._ensure_valid_capitals(sim)
     PO.war_pairs(sim)
     PO.refresh_neighbors(sim)
-    sim.log("politics", f"{b['uk']} та його провінція відокремились від {so['uk']} і проголосили Вільне місто!",
+    sim.log("politics", f"{b['uk']} and its province seceded from {so['uk']} and proclaimed a Free City!",
             states=[old, nid], sev=3)
     return nid
 
@@ -929,14 +929,14 @@ def h_wedding(sim, rng, pair, sev, dur):
     a, b = pair
     PO.rel_add(sim, a, b, 22)
     sim.add_mod("pair", (min(a, b), max(a, b)), "rel", 4.0, 12, "royal_wedding")
-    sim.log("politics", f"Династичний шлюб між домами {sim.sname(a)} і {sim.sname(b)} зміцнює їхні відносини.", states=[a, b], sev=1, event="royal_wedding")
+    sim.log("politics", f"Royal wedding between houses of {sim.sname(a)} and {sim.sname(b)} strengthens their ties.", states=[a, b], sev=1, event="royal_wedding")
 
 
 def h_incident(sim, rng, pair, sev, dur):
     a, b = pair
     PO.rel_add(sim, a, b, -7 * sev)
     sim.add_mod("pair", (min(a, b), max(a, b)), "rel", -3.0 * sev, 12, "border_incident")
-    sim.log("politics", f"Прикордонний інцидент між {sim.sname(a)} і {sim.sname(b)} загострює напруженість.", states=[a, b], sev=sev, event="border_incident")
+    sim.log("politics", f"Border incident between {sim.sname(a)} and {sim.sname(b)} escalates tensions.", states=[a, b], sev=sev, event="border_incident")
 
 
 def h_embargo(sim, rng, pair, sev, dur):
@@ -945,7 +945,7 @@ def h_embargo(sim, rng, pair, sev, dur):
     sim.add_mod("pair", key, "embargo", 0.1, dur, "embargo")
     PO.rel_add(sim, a, b, -10)
     _record(sim, "trade_embargo", "pair", f"{sim.sname(a)}–{sim.sname(b)}", sev, dur,
-            f"{sim.sname(a)} запроваджує торгове ембарго проти {sim.sname(b)} на {dur} міс.", [a, b])
+            f"{sim.sname(a)} imposes a trade embargo on {sim.sname(b)} for {dur} mo.", [a, b])
 
 
 def h_taxreform(sim, rng, s, sev, dur):
@@ -954,11 +954,11 @@ def h_taxreform(sim, rng, s, sev, dur):
     if up:
         st["tax_mult"] = clamp(st["tax_mult"] * 1.12, 0.6, 1.6)
         sim.add_mod("state", s, "stab", -2.0, 6, "taxreform", kind="add")
-        txt = f"{st['uk']} підвищує податки (+12 %): казна зросте, невдоволення також."
+        txt = f"{st['uk']} raises taxes (+12%): treasury grows, discontent rises as well."
     else:
         st["tax_mult"] = clamp(st["tax_mult"] * 0.9, 0.6, 1.6)
         sim.add_mod("state", s, "stab", 2.0, 6, "taxreform", kind="add")
-        txt = f"{st['uk']} знижує податки (−10 %): населення полегшено зітхає."
+        txt = f"{st['uk']} cuts taxes (-10%): the populace breathes a sigh of relief."
     sim.log("politics", txt, state=s, states=[s], sev=1, event="tax_reform")
 
 
@@ -973,7 +973,7 @@ def h_coup(sim, rng, s, sev, dur):
     r["traits"] = rng.sample(LD.RANDOM_TRAIT_POOL, 2)
     st["legitimacy"] = clamp(st["legitimacy"] - 15, 5, 100)
     sim.add_mod("state", s, "stab", -5, dur, "coup", kind="add")
-    _record(sim, "coup", "state", st["uk"], sev, dur, f"Державний переворот у {st['uk']}! До влади прийшов {r['name']}.", [s])
+    _record(sim, "coup", "state", st["uk"], sev, dur, f"Coup d'etat in {st['uk']}! {r['name']} seized power.", [s])
 
 
 def _army_hit(sim, s, f):
@@ -988,7 +988,7 @@ def h_horde(sim, rng, s, sev, dur):
         sim.add_mod("burg", bid, "mort", 0.0012 * sev, dur, "horde", kind="add")
     _army_hit(sim, s, 0.015 * sev)
     _record(sim, "monster_horde", "state", sim.sname(s), sev, dur,
-            f"Орда монстрів вийшла з пустищ у державі {sim.sname(s)}; авантюристів кличуть на допомогу.", [s])
+            f"A monster horde emerged from the wastes in {sim.sname(s)}; adventurers are called to arms.", [s])
 
 
 def h_breach(sim, rng, bid, sev, dur):
@@ -999,7 +999,7 @@ def h_breach(sim, rng, bid, sev, dur):
     if loot:
         sim.states[b["state"]]["income_once"] = sim.states[b["state"]].get("income_once", 0.0) + sim.states[b["state"]]["rev0"] * 0.04 * sev
     _record(sim, "dungeon_breach", "burg", sim.bname(bid), sev, dur,
-            f"Прорив підземелля поблизу {sim.bname(bid)} ({sim.sname(b['state'])})" + ("; здобичі вистачить, щоб поповнити казну." if loot else "."),
+            f"Dungeon breach near {sim.bname(bid)} ({sim.sname(b['state'])})" + ("; recovered plunder refills the treasury." if loot else "."),
             [b["state"]], burg=bid)
 
 
@@ -1008,9 +1008,9 @@ def h_dragon(sim, rng, bid, sev, dur):
     b["pop"] *= 1 - 0.03 * sev
     sim.add_mod("burg", bid, "prod_all", 0.5, dur, "dragon")
     sim.add_mod("state", b["state"], "stab", -1.5 * sev, dur, "dragon", kind="add")
-    colour = rng.choice(["червоний", "синій", "зелений", "чорний", "білий"])
+    colour = rng.choice(["red", "blue", "green", "black", "white"])
     _record(sim, "dragon_attack", "burg", sim.bname(bid), sev, dur,
-            f"{colour.capitalize()} дракон напав на {sim.bname(bid)} ({sim.sname(b['state'])}): виробництво паралізоване.",
+            f"{colour.capitalize()} dragon attacked {sim.bname(bid)} ({sim.sname(b['state'])}): production paralyzed.",
             [b["state"]], burg=bid)
 
 
@@ -1018,11 +1018,11 @@ def h_mana(sim, rng, s, sev, dur):
     good = rng.random() < 0.6
     if good:
         sim.add_mod("state", s, "prod_all", 1 + 0.04 * sev, dur, "mana")
-        txt = f"Сплеск мани над державою {sim.sname(s)}: магічні ремесла процвітають."
+        txt = f"Mana surge over {sim.sname(s)}: arcane crafts flourish."
     else:
         sim.add_mod("state", s, "prod_all", 1 - 0.05 * sev, dur, "mana")
         sim.add_mod("state", s, "stab", -1.0 * sev, dur, "mana", kind="add")
-        txt = f"Нестабільний сплеск мани в державі {sim.sname(s)}: аномалії зривають роботу майстерень."
+        txt = f"Unstable mana surge in {sim.sname(s)}: anomalies disrupt workshops."
     _record(sim, "mana_surge", "state", sim.sname(s), sev, dur, txt, [s])
 
 
@@ -1031,7 +1031,7 @@ def h_artifact(sim, rng, s, sev, dur):
     st["income_once"] = st.get("income_once", 0.0) + st["rev0"] * 0.5
     st["legitimacy"] = clamp(st["legitimacy"] + 6, 0, 100)
     sim.add_mod("state", s, "war_power", 1.08, 12, "artifact_found")
-    sim.log("magic", f"У державі {st['uk']} знайдено стародавній артефакт; двір отримав престиж і скарб.", states=[s], sev=2, event="artifact_found")
+    sim.log("magic", f"An ancient artifact was unearthed in {st['uk']}; the court gained prestige and treasure.", states=[s], sev=2, event="artifact_found")
 
 
 def h_undead(sim, rng, s, sev, dur):
@@ -1041,14 +1041,14 @@ def h_undead(sim, rng, s, sev, dur):
         sim.add_mod("burg", bid, "mort", 0.0015 * sev, dur, "undead", kind="add")
     _army_hit(sim, s, 0.02 * sev)
     _record(sim, "undead_incursion", "state", sim.sname(s), sev, dur,
-            f"Вторгнення нежиті в державі {sim.sname(s)}; Іконоборці й гарнізони тримають оборону.", [s])
+            f"Undead incursion in {sim.sname(s)}; Iconoclasts and garrisons hold the line.", [s])
 
 
 def h_tower(sim, rng, s, sev, dur):
     sim.add_mod("state", s, "prod_all", 1 + 0.03 * sev, dur, "tower")
     _bump_tech(sim, s, 1 + 0.03 * sev)
     _record(sim, "tower_breakthrough", "state", sim.sname(s), sev, dur,
-            f"Магічна башта держави {sim.sname(s)} зробила прорив: зростають продуктивність і військова міць.", [s])
+            f"Mage tower of {sim.sname(s)} achieved a breakthrough: productivity and military might rise.", [s])
 
 
 def h_black_rust(sim, rng, s, sev, dur):
@@ -1056,7 +1056,7 @@ def h_black_rust(sim, rng, s, sev, dur):
         sim.add_mod("state", s, f"prod_g{g}", 1 - 0.18 * sev, dur, "black_rust")
     sim.add_mod("state", s, "prod_all", 1 - 0.06 * sev, dur, "black_rust")
     _record(sim, "black_rust", "state", sim.sname(s), sev, dur,
-            f"Спалах прокляття «Чорної Іржі» в державі {sim.sname(s)}: залізо, зброя та інструменти швидко псуються.", [s])
+            f"Outbreak of the Black Rust curse in {sim.sname(s)}: iron, weapons, and tools rapidly corrode.", [s])
 
 
 HANDLERS = {

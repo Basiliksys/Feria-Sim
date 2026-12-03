@@ -286,7 +286,7 @@
 </nav>
 
 <main>
-  <!-- КАРТА Й ОГЛЯД -->
+  <!-- MAP & OVERVIEW -->
   <section id="tab-overview" class="tab active">
     <div class="grid g2">
       <div class="grid" style="align-content:start">
@@ -419,7 +419,7 @@
     </div>
   </section>
 
-  <!-- ДЕРЖАВИ -->
+  <!-- STATES -->
   <section id="tab-states" class="tab">
     <div class="grid g2">
       <div class="card">
@@ -454,7 +454,7 @@
     </div>
   </section>
 
-  <!-- РИНКИ Й ТОВАРИ -->
+  <!-- MARKETS & GOODS -->
   <section id="tab-economy" class="tab">
     <div class="grid g2-even">
       <div class="card">
@@ -483,7 +483,7 @@
     </div>
   </section>
 
-  <!-- ВІЙНИ, ПОХІД І ГІЛЬДІЇ -->
+  <!-- WARS, CRUSADE & GUILDS -->
   <section id="tab-politics" class="tab">
     <div class="grid g2-even">
       <div class="card">
@@ -516,7 +516,7 @@
     </div>
   </section>
 
-  <!-- D&D СТІЛ -->
+  <!-- D&D TABLE -->
   <section id="tab-dnd" class="tab">
     <div class="card featured" style="margin-bottom:16px" id="party-card">
       <h3>🧭 Загін гравців на карті світу
@@ -671,7 +671,7 @@
     </div>
   </section>
 
-  <!-- ЖУРНАЛ І КЕРУВАННЯ ГМ -->
+  <!-- JOURNAL & GM CONTROLS -->
   <section id="tab-gm" class="tab">
     <div class="grid g3">
       <div class="card">
@@ -801,7 +801,7 @@
     </div>
   </section>
 
-  <!-- КОНСТРУКТОР СВІТУ ТА ВЛАСНИХ ДАНИХ -->
+  <!-- WORLD BUILDER & CUSTOM DATA -->
   <section id="tab-builder" class="tab">
     <div id="builder-guide-banner" class="card featured guide-banner">
       <h3 style="margin-bottom:6px">
@@ -1396,7 +1396,7 @@ async function refresh() {
     undoBtn.disabled = !(DATA.undo_count > 0);
     undoBtn.title = DATA.undo_count > 0 ? `Скасувати: ${DATA.undo_label}` : 'Немає дій для скасування';
   }
-  // динамічний фільтр континентів
+  // dynamic continent filter
   const contSel = document.getElementById('st-cont');
   const prevCont = contSel.value;
   contSel.innerHTML = '<option value="">Усі континенти</option>' +
@@ -1539,7 +1539,7 @@ function clearHistorySnapshot() {
   loadChronicle();
 }
 
-// ---------------- КАРТА І ТЕПЛОВІ ШАРИ
+// ---------------- MAP & HEATMAPS
 function resetView() {
   const cv = document.getElementById('map');
   if (!DATA || !cv || !cv.clientWidth || !cv.clientHeight) return;
@@ -1697,7 +1697,7 @@ function drawMap() {
   const hasProvBodies = GEO.provBodies && Object.keys(GEO.provBodies).length > 0;
   const stById = new Map(DATA.states.map(s => [s.id, s]));
 
-  // 1) Кешований базовий шар векторної географії (сітка, узбережжя, суша, держави, провінції, озера, річки, кордони)
+  // 1) Cached base vector geography layer (grid, coastlines, land, states, provinces, lakes, rivers, borders)
   if (GEO.ready) {
     const cacheKey = `${w}|${h}|${dpr}|${mode}|${chkProvs}|${DATA.tick}|${DATA.map_version || ''}|${window._histSnapKey || ''}|${view.x.toFixed(2)}|${view.y.toFixed(2)}|${view.s.toFixed(4)}`;
     if (_geoLayerCache.key !== cacheKey) {
@@ -1710,7 +1710,7 @@ function drawMap() {
       octx.translate(view.x, view.y);
       octx.scale(view.s, view.s);
 
-      // Тонка картографічна сітка широт/меридіанів
+      // Subtle graticule of parallels and meridians
       const mw = DATA.width || 1200, mh = DATA.height || 800, step = 160;
       octx.strokeStyle = 'rgba(231, 222, 200, 0.035)';
       octx.lineWidth = 0.7 / view.s;
@@ -1719,7 +1719,7 @@ function drawMap() {
       for (let gy = step; gy < mh; gy += step) { octx.moveTo(0, gy); octx.lineTo(mw, gy); }
       octx.stroke();
 
-      // М’який контур мілководдя навколо берегової лінії
+      // Soft coastal shallows contour
       octx.strokeStyle = 'rgba(130, 166, 156, 0.14)';
       octx.lineWidth = 3.2 / view.s;
       octx.lineJoin = 'round';
@@ -1818,7 +1818,7 @@ function drawMap() {
     }
   }
 
-  // розділювач континентів: лише для Ферії, координата з meta.map_divider
+  // continent divider: Feria only, coordinate from meta.map_divider
   if (DATA.is_feria && DATA.map_divider != null && Number.isFinite(Number(DATA.map_divider))) {
     const dx = Number(DATA.map_divider);
     ctx.strokeStyle = rgba(MAP_COLORS.parchment, 0.10); ctx.lineWidth = 2 / view.s;
@@ -1901,7 +1901,7 @@ function drawMap() {
     ctx.restore();
   }
 
-  // Магістралі й каравани — окремий шар поверх звичайних торгових ліній.
+  // Highways and caravans — dedicated layer above standard trade lanes.
   if (mode === 'caravans' || mode === 'trade') {
     if (mode === 'caravans') {
       for (const r of (DATA.trade_routes || [])) {
@@ -1944,7 +1944,7 @@ function drawMap() {
     ctx.restore();
   }
 
-  // Підсвічений маршрут подорожі з D&D-калькулятора
+  // Highlighted travel route from the D&D calculator
   if (mode === 'gm') {
     for (const r of (gmState().routes || [])) {
       const pts = gmRoutePoints(r);
@@ -2209,7 +2209,7 @@ function _findProvinceAtPoint(wx, wy) {
   return hit;
 }
 function placeMapTip(tip, mx, my) {
-  // Тримаємо підказку всередині карти: інакше вона обрізається overflow:hidden.
+  // Keep tooltip inside map bounds; otherwise overflow:hidden clips it.
   const wrap = tip.parentElement;
   tip.style.display = 'block';
   const maxX = Math.max(0, wrap.clientWidth - tip.offsetWidth - 8);
@@ -2406,7 +2406,7 @@ function initMapEvents() {
   });
 }
 
-// ---------------- GM-РЕДАКТОР КАРТИ
+// ---------------- GM MAP EDITOR
 function gmState() {
   return DATA?.gm_edits || { notes: [], markets: {}, edges: {}, routes: [] };
 }
@@ -2624,7 +2624,7 @@ function gmFindEdge(wx, wy) {
   return best;
 }
 
-// ---------------- ГРАФІКИ
+// ---------------- CHARTS
 let _svgGradSeq = 0;
 function svgMulti(series, label, fmt) {
   const valid = series.filter(s => s.pts && s.pts.length > 1);
@@ -2677,7 +2677,7 @@ function renderWorldCharts() {
     svgMulti([{ name: 'Воєн', pts: h.map(r => r[4]), color: '#C96A70' }], 'Активні війни', v => String(Math.round(Number(v) || 0)));
 }
 
-// ---------------- ОГЛЯД ПОДІЙ
+// ---------------- EVENTS OVERVIEW
 function renderActiveEvents() {
   const evs = DATA.active_events, eps = DATA.epidemics;
   document.getElementById('ev-cnt').textContent = evs.length + eps.length;
@@ -2782,7 +2782,7 @@ function renderRecentJournal() {
   ).join('');
 }
 
-// ---------------- ДЕРЖАВИ
+// ---------------- STATES
 function sortStates(k) { if (sortKey === k) sortDir *= -1; else { sortKey = k; sortDir = -1; } renderStatesTable(); }
 function renderStatesTable() {
   if (!DATA) return;
@@ -2990,7 +2990,7 @@ async function renameBurgPrompt(bid, oldUk, sid) {
   if (sid != null) await openState(sid);
 }
 
-// ---------------- РИНКИ Й ТОВАРИ
+// ---------------- MARKETS & GOODS
 async function loadGoods(autoLoad = true) {
   const res = await api('/api/goods');
   window._goods = res.goods;
@@ -3034,7 +3034,7 @@ async function loadMarket(mid) {
     <tbody>${d.goods.map(g=>`<tr><td>${escHtml(g.name)}</td><td class="num">${g.price}</td><td>${escHtml(g.coins)}</td><td class="num" style="color:${g.pct>150?'var(--bad)':g.pct<70?'var(--good)':'inherit'}">${g.pct}%</td><td class="num">${g.stock}</td><td class="num">${g.want}</td></tr>`).join('')}</tbody></table>`;
 }
 
-// ---------------- ВІЙНИ, ПОХІД І ГІЛЬДІЇ
+// ---------------- WARS, CRUSADE & GUILDS
 const PACT_LABELS = {
   alliance: '🤝 Оборонний союз',
   trade_pact: '⚖ Торговий пакт',
@@ -3174,7 +3174,7 @@ async function loadGuilds() {
     <ul>${d.orders.map(o=>`<li><b>${escHtml(o.name)}</b> (${o.strength} ${escHtml(o.unit)}) — ${escHtml(o.state)}</li>`).join('')}</ul>`;
 }
 
-// ---------------- ГМ І ЖУРНАЛ
+// ---------------- GM & JOURNAL
 function populateSelects(force) {
   if (!DATA) return;
   const ev = document.getElementById('gm-ev-key');
@@ -3207,7 +3207,7 @@ function populateSelects(force) {
   updatePeaceSelect();
 }
 
-// ---------------- ЗАВАНТАЖЕННЯ КАРТИ AZGAAR
+// ---------------- AZGAAR MAP UPLOAD
 let _pickedFile = null;
 function openMapModal() {
   const m = document.getElementById('map-modal');
@@ -3368,7 +3368,7 @@ async function loadJournal() {
   ).join('');
 }
 
-// ---------------- D&D СТІЛ (ЦІНИ, МАРШРУТИ, КВЕСТИ)
+// ---------------- D&D TABLE (PRICES, ROUTES, QUESTS)
 function initDndTab() {
   if (!DATA) return;
   if (!window._dndInited) {
@@ -3487,7 +3487,7 @@ function clearRouteOverlay() {
   drawMap();
   toast('Маршрут прибрано з карти');
 }
-// ---------------- ДОШКА КВЕСТІВ, КРАМНИЦЯ ТА NPC
+// ---------------- QUEST BOARD, SHOP & NPC
 window._declinedQuests = window._declinedQuests || new Set();
 function questLine(q, extra = '') {
   return `<div class="quest-card">
@@ -3595,7 +3595,7 @@ async function generateNpc() {
   if (!res.error) await loadNpcBoard();
 }
 
-// ---------------- ЗАГІН ГРАВЦІВ (D&D ПАРТІЯ)
+// ---------------- PLAYER PARTY (D&D PARTY)
 function renderPartyScene(scene) {
   const box = document.getElementById('party-scene-box');
   if (!box) return;
@@ -3701,7 +3701,7 @@ async function forkWorld() {
   if (!res.error) { renderSlotsList(res.slots || []); await refresh(); }
 }
 
-// ---------------- СЛОТИ ЗБЕРЕЖЕНЬ
+// ---------------- SAVE SLOTS
 function openSlotsModal() {
   document.getElementById('slots-modal').classList.add('open');
   renderSlotsList(DATA?.slots || []);
@@ -3742,7 +3742,7 @@ async function deleteSlot(id) {
   await refresh();
 }
 
-// ---------------- КОНСТРУКТОР КАРТ ТА ВЛАСНИХ ДАНИХ
+// ---------------- MAP BUILDER & CUSTOM DATA
 function toggleMapEditor(forceState) {
   mapEditor.active = forceState !== undefined ? Boolean(forceState) : !mapEditor.active;
   const bar = document.getElementById('map-editor-bar');
@@ -3877,7 +3877,7 @@ async function handleMapEditorClick(wx, wy) {
     if (!res.error) await refresh();
     return;
   }
-  // Пошук найближчого міста
+  // Find nearest city
   let hitBurg = null, bd = (18 / view.s) ** 2;
   for (const b of (DATA.burgs || [])) {
     const d = (b.x - wx) ** 2 + (b.y - wy) ** 2;
@@ -4307,7 +4307,7 @@ async function exportMapAction(saveToLib) {
   }
 }
 
-// ---------------- ІНТЕРАКТИВНИЙ ГАЙД ЗІ СТВОРЕННЯ ВЛАСНОГО СВІТУ (10 ДЕТАЛЬНИХ КРОКІВ)
+// ---------------- INTERACTIVE WORLDBUILDING GUIDE (10 DETAILED STEPS)
 const GUIDE_STORAGE_KEY = 'feria_world_guide_v2';
 const WORLD_GUIDE_STEPS = [
   {
@@ -4676,7 +4676,7 @@ function renderGuideUI() {
   const idx = Math.max(0, Math.min(steps.length - 1, st.step));
   const cur = steps[idx];
 
-  // Верхній банер у Конструкторі світу
+  // Top banner in World Builder
   const tagEl = document.getElementById('gb-status-tag');
   const startBtn = document.getElementById('gb-start-btn');
   const pauseBtn = document.getElementById('gb-pause-btn');
@@ -4715,7 +4715,7 @@ function renderGuideUI() {
     }).join('');
   }
 
-  // Плаваюча док-панель
+  // Floating dock panel
   const dock = document.getElementById('guide-dock');
   const runBox = document.getElementById('guide-dock-running');
   const pauseBox = document.getElementById('guide-dock-paused');
@@ -4931,7 +4931,7 @@ function closeGuideModal() {
   document.getElementById('guide-modal').classList.remove('open');
 }
 
-// ---------------- СТВОРЕННЯ СВІТУ ЗІ СКРІНА КАРТИ (OCR + КОНТУРИ)
+// ---------------- CREATE WORLD FROM MAP SCREENSHOT (OCR + CONTOURS)
 let _imgUploadB64 = null;
 let _imgUploadName = 'map.png';
 let _imgPreviewEl = null;
@@ -5257,7 +5257,7 @@ async function finalizeImageDraft() {
   showTab('overview');
 }
 
-// ---------------- ІМПОРТ ТЕКСТУ ТА НОТАТОК ІЗ OBSIDIAN
+// ---------------- IMPORT TEXT & NOTES FROM OBSIDIAN
 let _obsFiles = [];
 let _obsParsed = null;
 
@@ -6056,7 +6056,7 @@ function translateUiText(str) {
       .replace(/^Некоректний JSON: (.+)$/, 'Invalid JSON: $1');
   }
   if (res === trimmed) {
-    // Also convert inline units like "123 зм", "45 дн.", "12.3 тис.", "1.5 млн"
+    // Also convert inline currency/unit suffixes to English
     res = trimmed
       .replace(/(\d) зм\b/g, '$1 gp')
       .replace(/(\d) дн\./g, '$1 d.')

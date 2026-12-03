@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Автоматизований набір інженерних та інтеграційних тестів Feria-Sim."""
+"""Automated suite of engineering and integration tests for Feria-Sim."""
 import argparse
 import base64
 import contextlib
@@ -87,7 +87,7 @@ def _build_calibrated_test_world(td, seed=1):
     with open(mpath, "w", encoding="utf-8") as f:
         f.write(_sample_vanilla_map_lines(with_svg=True))
     imp = IM.import_map(mpath)
-    w = WG.build_world(imp, seed=seed, start_year=1250, era="Н.Е.")
+    w = WG.build_world(imp, seed=seed, start_year=1250, era="CE")
     w = E._intkeys(json.loads(json.dumps(w)))
     sim = E.Sim(w, seed=seed)
     WG.calibrate(sim, log=lambda *_: None, warm_iters=5, months_per=2)
@@ -168,9 +168,9 @@ class TestFeriaSim(unittest.TestCase):
     def test_calibration_and_simulation_invariants(self):
         with tempfile.TemporaryDirectory() as td:
             _, _, _, _, sim = _build_calibrated_test_world(td, seed=7)
-            self.assertEqual(E.date_str(sim.w), "Січень 1250 Н.Е.")
+            self.assertEqual(E.date_str(sim.w), "January 1250 CE")
             sim.run(6)
-            self.assertEqual(E.date_str(sim.w), "Липень 1250 Н.Е.")
+            self.assertEqual(E.date_str(sim.w), "July 1250 CE")
             for mid, m in sim.markets.items():
                 for g, p in m["price"].items():
                     base = sim.goods[g]["value"]
@@ -215,7 +215,7 @@ class TestFeriaSim(unittest.TestCase):
             # Квестові гачки мають реагувати на активну подію Чорної Іржі
             hooks = DT.generate_quest_hooks(sim)
             self.assertTrue(hooks)
-            self.assertTrue(any("Ірж" in h["title"] or "Іржі" in h["title"] for h in hooks))
+            self.assertTrue(any("Rust" in h["title"] for h in hooks))
 
     def test_config_contract_and_content_pack(self):
         with tempfile.TemporaryDirectory() as td:
@@ -231,7 +231,7 @@ class TestFeriaSim(unittest.TestCase):
                 with open(mpath, "w", encoding="utf-8") as f:
                     f.write(_sample_vanilla_map_lines())
                 imp = IM.import_map(mpath)
-                w = WG.build_world(imp, seed=2, start_year=1250, era="Н.Е.")
+                w = WG.build_world(imp, seed=2, start_year=1250, era="CE")
 
             for key in E.CONFIG_DEFAULTS:
                 self.assertIn(key, w["config"], msg=key)
@@ -322,11 +322,11 @@ class TestFeriaSim(unittest.TestCase):
             item2 = next(it for it in retail2["items"] if it["id"] == item["id"])
             self.assertEqual(item2["available"], item["available"] - 1)
 
-            npc = DT.generate_npc(sim, state_id=1, role="купець")
-            self.assertEqual(npc["role"], "купець")
+            npc = DT.generate_npc(sim, state_id=1, role="merchant")
+            self.assertEqual(npc["role"], "merchant")
             self.assertTrue(npc["name"])
             self.assertTrue(npc["faction"])
-            self.assertEqual(DT.fmt_mm(101), "1 см 1 мм")
+            self.assertEqual(DT.fmt_mm(101), "1 sp 1 cp")
 
     def test_long_horizon_invariants(self):
         with tempfile.TemporaryDirectory() as td:
@@ -368,7 +368,7 @@ class TestFeriaSim(unittest.TestCase):
                 for sid, st in sim.states.items():
                     self.assertGreater(
                         st["legitimacy"], 40.0,
-                        msg=f"seed {seed} state {sid}: легітимність застрягла на мінімумі")
+                        msg=f"seed {seed} state {sid}: legitimacy stuck at minimum")
 
                 # 2) Звичайні події більше не створюють односторонню спіраль:
                 #    легітимність не просить усі 10 років на дні.
@@ -384,9 +384,9 @@ class TestFeriaSim(unittest.TestCase):
                             pinned[sid] += 1
                 for sid in sim2.states:
                     self.assertGreater(max_leg[sid], 40.0,
-                                       msg=f"seed {seed} state {sid}: легітимність не відновилася")
+                                       msg=f"seed {seed} state {sid}: legitimacy did not recover")
                     self.assertLess(pinned[sid], months // 4,
-                                    msg=f"seed {seed} state {sid}: легітимність застрягла на дні")
+                                    msg=f"seed {seed} state {sid}: legitimacy stuck at bottom")
 
                 # 3) Переповнення складів не дає одному товару (наприклад,
                 #    коноплям) зайняти більшість усього ринкового запасу.
@@ -398,34 +398,34 @@ class TestFeriaSim(unittest.TestCase):
                 self.assertGreater(total, 0.0)
                 share = max(totals.values()) / total
                 self.assertLess(share, 0.5,
-                                msg=f"seed {seed}: один товар тримає {share:.0%} усього запасу")
+                                msg=f"seed {seed}: single good holds {share:.0%} of total stock")
 
     def test_report_outputs_are_dynamic_and_keep_unknown_notes(self):
         with tempfile.TemporaryDirectory() as td:
             _, _, _, _, sim = _build_calibrated_test_world(td, seed=23)
             vault = os.path.join(td, "vault")
-            states_dir = os.path.join(vault, "Держави")
+            states_dir = os.path.join(vault, "States")
             os.makedirs(states_dir, exist_ok=True)
-            user_note = os.path.join(states_dir, "Моя нотатка.md")
+            user_note = os.path.join(states_dir, "My Note.md")
             with open(user_note, "w", encoding="utf-8") as f:
-                f.write("Користувацька нотатка — не видаляти.\n")
+                f.write("User note — do not delete.\n")
 
             RP.write_all(sim, vault)
-            for name in ("Квести.md", "Маршрути та небезпека.md", "Персонажі та фракції.md", "Правила симуляції.md"):
+            for name in ("Quests.md", "Routes & Hazards.md", "Characters & Factions.md", "Simulation Rules.md"):
                 self.assertTrue(os.path.isfile(os.path.join(vault, name)), msg=name)
             self.assertTrue(os.path.isfile(user_note))
 
-            with open(os.path.join(vault, "Правила симуляції.md"), encoding="utf-8") as f:
+            with open(os.path.join(vault, "Simulation Rules.md"), encoding="utf-8") as f:
                 rules = f.read()
-            self.assertIn(f"{len(sim.states)} держав", rules)
-            self.assertIn(f"{len(sim.burgs)} міст", rules)
+            self.assertIn(f"{len(sim.states)} states", rules)
+            self.assertIn(f"{len(sim.burgs)} cities", rules)
             self.assertIn("carry_cap=", rules)
-            self.assertNotIn("73 держави", rules)
+            self.assertNotIn("73 states", rules)
 
-            with open(os.path.join(vault, "Маршрути та небезпека.md"), encoding="utf-8") as f:
+            with open(os.path.join(vault, "Routes & Hazards.md"), encoding="utf-8") as f:
                 routes = f.read()
-            self.assertIn("Небезпека", routes)
-            self.assertIn("зустріч", routes.lower())
+            self.assertIn("Hazard", routes)
+            self.assertIn("encounter", routes.lower())
 
     def test_overrides_undo_and_slots(self):
         with tempfile.TemporaryDirectory() as td:
@@ -450,7 +450,7 @@ class TestFeriaSim(unittest.TestCase):
 
             # Перевірка, що worldgen підхопить цей override при новому імпорті
             mp = os.path.join(td, "testia.map")
-            w2 = WG.build_world(IM.import_map(mp), seed=1, overrides=ov_data, start_year=1250, era="Н.Е.")
+            w2 = WG.build_world(IM.import_map(mp), seed=1, overrides=ov_data, start_year=1250, era="CE")
             self.assertEqual(w2["states"][1]["uk"], "Королівство Сонця")
             self.assertEqual(w2["states"][1]["coins"], "Сонячний дукат")
             self.assertEqual(w2["states"][1]["ruler"]["name"], "Король Марко I")
@@ -459,21 +459,21 @@ class TestFeriaSim(unittest.TestCase):
             slot_res = app.save_slot("Перед походом")
             self.assertTrue(slot_res["ok"])
             slot_id = slot_res["slot"]["id"]
-            self.assertEqual(slot_res["slot"]["date"], "Січень 1250 Н.Е.")
+            self.assertEqual(slot_res["slot"]["date"], "January 1250 CE")
 
             ov_step = app.step(2)
-            self.assertEqual(ov_step["date"], "Березень 1250 Н.Е.")
+            self.assertEqual(ov_step["date"], "March 1250 CE")
             self.assertGreaterEqual(ov_step["undo_count"], 1)
 
             undo_res = app.undo()
             self.assertTrue(undo_res["ok"])
-            self.assertEqual(undo_res["overview"]["date"], "Січень 1250 Н.Е.")
+            self.assertEqual(undo_res["overview"]["date"], "January 1250 CE")
 
             app.step(4)
-            self.assertEqual(app.overview()["date"], "Травень 1250 Н.Е.")
+            self.assertEqual(app.overview()["date"], "May 1250 CE")
             load_res = app.load_slot(slot_id)
             self.assertTrue(load_res["ok"])
-            self.assertEqual(load_res["overview"]["date"], "Січень 1250 Н.Е.")
+            self.assertEqual(load_res["overview"]["date"], "January 1250 CE")
 
             del_res = app.delete_slot(slot_id)
             self.assertTrue(del_res["ok"])
@@ -578,10 +578,10 @@ class TestFeriaSim(unittest.TestCase):
                 ov_r = post_json("/api/override", {"kind": "burg", "id": 1, "fields": {"uk": "Аурелія Нова"}})
                 self.assertTrue(ov_r["ok"])
                 st_r = post_json("/api/step", {"months": 1})
-                self.assertEqual(st_r["date"], "Лютий 1250 Н.Е.")
+                self.assertEqual(st_r["date"], "February 1250 CE")
                 un_r = post_json("/api/undo", {})
                 self.assertTrue(un_r["ok"])
-                self.assertEqual(un_r["overview"]["date"], "Січень 1250 Н.Е.")
+                self.assertEqual(un_r["overview"]["date"], "January 1250 CE")
             finally:
                 srv.shutdown()
                 srv.server_close()
@@ -681,7 +681,7 @@ class TestFeriaSim(unittest.TestCase):
                 res = json.loads(request("/api/upload_map", payload,
                                          {"Content-Type": "application/json"}, "POST").read())
                 self.assertIn("error", res)
-                self.assertIn("занадто", res["error"])
+                self.assertIn("too large", res["error"])
             finally:
                 srv.shutdown()
                 srv.server_close()
@@ -707,7 +707,7 @@ class TestFeriaSim(unittest.TestCase):
                 self.assertEqual(len(app.sim.w["npcs"]), 1)
 
                 hook = app.quest_board()["hooks"][0]
-                self.assertIn("Прийнято", run("quests", "accept", hook["id"]))
+                self.assertIn("Accepted", run("quests", "accept", hook["id"]))
                 active = app.sim.w["quests"]["active"]
                 self.assertEqual(len(active), 1)
                 run("quests", "complete", str(active[0]["quest_id"]))
@@ -715,7 +715,7 @@ class TestFeriaSim(unittest.TestCase):
 
                 retail = DT.city_retail_prices(app.sim, 1)
                 item = next(it for it in retail["items"] if it["available"] > 0)
-                self.assertIn("Куплено", run("shop", app.sim.burgs[1]["uk"], item["id"], "--qty", "1"))
+                self.assertIn("Purchased", run("shop", app.sim.burgs[1]["uk"], item["id"], "--qty", "1"))
 
                 run("fork", "CLI гілка")
                 self.assertTrue(any(s.get("fork") for s in app.list_slots()))
@@ -836,7 +836,7 @@ class TestFeriaSim(unittest.TestCase):
             geo2 = IM.extract_map_geometry(mp2, imp2)
             self.assertEqual(len(geo2["prov_borders"]), 2)
 
-            w2 = WG.build_world(imp2, seed=7, start_year=1250, era="Н.Е.")
+            w2 = WG.build_world(imp2, seed=7, start_year=1250, era="CE")
             w2 = E._intkeys(json.loads(json.dumps(w2)))
             w2.setdefault("history", dict(states=[], world=[]))
             w2.setdefault("journal", [])
@@ -953,9 +953,9 @@ class TestFeriaSim(unittest.TestCase):
                 wars_total += len(sim.w.get("war_history") or [])
                 if 1 in sim.states and 2 in sim.states:
                     max_relation = max(max_relation, PO.rel_get(sim, 1, 2))
-        self.assertGreater(wars_total, 0, msg="AI жодного разу не оголосив війну без подій")
+        self.assertGreater(wars_total, 0, msg="AI never declared war without events")
         self.assertLess(max_relation, 55.0,
-                        msg=f"відносини сусідів лишаються дружніми: {max_relation}")
+                        msg=f"neighbor relations remain friendly: {max_relation}")
 
     def test_audit_politics_and_events_safety(self):
         with tempfile.TemporaryDirectory() as td:
@@ -1032,7 +1032,7 @@ class TestFeriaSim(unittest.TestCase):
             ]
             RP.write_journal(sim, vault, "hdr")
             self.assertFalse(os.path.exists(os.path.join(td, "evil.md")))
-            journal_file = os.path.join(vault, "Журнал", "1250.md")
+            journal_file = os.path.join(vault, "Journal", "1250.md")
             with open(journal_file, encoding="utf-8") as f:
                 content = f.read()
             self.assertIn(r"\*\*жирний\*\*", content)
@@ -1045,7 +1045,7 @@ class TestFeriaSim(unittest.TestCase):
                 f.write("old world")
             with open(journal_file_cli, "w", encoding="utf-8") as f:
                 f.write("old journal\n")
-            args = argparse.Namespace(map=mpath, seed=1, year=1250, era="Н.Е.")
+            args = argparse.Namespace(map=mpath, seed=1, year=1250, era="CE")
             with mock.patch.multiple(cli, WORLD_FILE=world_file, JOURNAL_FILE=journal_file_cli,
                                      SAVE_DIR=td, OVERRIDES=os.path.join(td, "overrides.json")), \
                     mock.patch.object(cli.WG, "calibrate", lambda *a, **k: None), \
@@ -1086,7 +1086,7 @@ class TestFeriaSim(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             _, _, _, _, sim = _build_calibrated_test_world(td, seed=11)
             routes = sim.w.get("trade_routes") or []
-            self.assertGreater(len(routes), 0, "магістралі не згенеровано з карти")
+            self.assertGreater(len(routes), 0, "highways were not generated from map")
             self.assertLessEqual(len(routes), 24)
             seen_ids = set()
             for r in routes:
@@ -1111,9 +1111,9 @@ class TestFeriaSim(unittest.TestCase):
                     self.assertGreater(c["qty"], 0.0)
                     self.assertTrue(math.isfinite(c["qty"]))
                     self.assertIn(c["good"], sim.goods)
-            self.assertTrue(saw_caravan, "жодного каравана не вирушило")
-            arrivals = [r for r in sim.w["journal"] if str(r.get("text", "")).startswith("Караван прибув")]
-            self.assertGreater(len(arrivals), 0, "жоден караван не дійшов до призначення")
+            self.assertTrue(saw_caravan, "no caravan departed")
+            arrivals = [r for r in sim.w["journal"] if str(r.get("text", "")).startswith("Caravan arrived")]
+            self.assertGreater(len(arrivals), 0, "no caravan reached its destination")
             for m in sim.markets.values():
                 for price in m["price"].values():
                     self.assertTrue(math.isfinite(price))
@@ -1131,7 +1131,7 @@ class TestFeriaSim(unittest.TestCase):
             fresh.w["config"]["caravan_enabled"] = False
             for _ in range(6):
                 fresh.tick(events=False)
-            self.assertEqual(fresh.caravans, [], "каравани створюються попри caravan_enabled=false")
+            self.assertEqual(fresh.caravans, [], "caravans created despite caravan_enabled=false")
 
     def test_geography_registry(self):
         """Географія з .map компактна, покриває ринки й провінції."""
@@ -1139,7 +1139,7 @@ class TestFeriaSim(unittest.TestCase):
             _, _, _, _, sim = _build_calibrated_test_world(td, seed=13)
             geo = sim.w["geography"]
             self.assertTrue(geo["derived"])
-            self.assertEqual(len(sim.goods), 83, "71 базовий товар + 12 регіональних")
+            self.assertEqual(len(sim.goods), 83, "71 base goods + 12 regional")
             self.assertNotIn("c_biome", sim.w)
             self.assertNotIn("c_market", sim.w)
             self.assertEqual(set(geo["market_geo"]), set(sim.markets))
@@ -1181,7 +1181,7 @@ class TestFeriaSim(unittest.TestCase):
             imp = IM.import_map(mpath)
             self.assertEqual(len(imp["goods"]), 71)
             raw_before = {bid: dict(b.get("raw") or {}) for bid, b in imp["burgs"].items()}
-            w = WG.build_world(imp, seed=13, start_year=1250, era="Н.Е.")
+            w = WG.build_world(imp, seed=13, start_year=1250, era="CE")
             special = {gid: gd for gid, gd in w["goods"].items() if gd.get("specialty")}
             self.assertEqual(len(w["goods"]), 83)
             self.assertEqual(set(special), set(range(101, 113)))
@@ -1206,7 +1206,7 @@ class TestFeriaSim(unittest.TestCase):
                 if made > 0:
                     converted = True
                     self.assertAlmostEqual(made * gd["value_mult"], lost, places=4)
-            self.assertTrue(converted, "жодного спецтовару не вироблено")
+            self.assertTrue(converted, "no specialty good produced")
             region_specs = [r for r in w["geography"]["regions"].values() if r["specialties"]]
             self.assertGreater(len(region_specs), 0)
             for r in region_specs:
@@ -1345,7 +1345,7 @@ class TestFeriaSim(unittest.TestCase):
                 self.assertIsNotNone(job)
                 self.assertEqual(job["status"], "done")
                 self.assertEqual(job["done"], 2)
-                self.assertEqual(job["overview"]["date"], "Березень 1250 Н.Е.")
+                self.assertEqual(job["overview"]["date"], "March 1250 CE")
             finally:
                 srv.shutdown()
                 srv.server_close()
@@ -1462,7 +1462,7 @@ class TestFeriaSim(unittest.TestCase):
                 self.assertIn(bld, sim.burgs[1]["buildings"])
             after_items = DT.city_retail_prices(sim, 1)["items"]
             self.assertGreater(len(after_items), base_items)
-            self.assertTrue(any(it["cat"] == "Чорний ринок" for it in after_items))
+            self.assertTrue(any(it["cat"] == "Black Market" for it in after_items))
 
             # Ембарго + контрабандний потік
             sa = sim.burgs[sim.markets[edge["a"]]["center"]]["state"]
@@ -1657,17 +1657,17 @@ class TestFeriaSim(unittest.TestCase):
 
             # Експорт у Obsidian + ручні правки + збереження секції «Нотатки Майстра»
             RP.write_all(sim, vault_dir)
-            st_dir = os.path.join(vault_dir, "Держави")
+            st_dir = os.path.join(vault_dir, "States")
             md_files = [os.path.join(st_dir, f) for f in os.listdir(st_dir) if f.endswith(".md")]
             self.assertTrue(md_files)
             target_md = md_files[0]
             txt = open(target_md, encoding="utf-8").read()
-            new_uk = "Королівство Обсидіану"
+            new_uk = "Kingdom of Obsidian"
             lines = txt.splitlines()
             for idx, line in enumerate(lines):
-                if line.startswith("назва_укр:"):
-                    lines[idx] = f"назва_укр: {new_uk}"
-            txt = "\n".join(lines) + "\n\n## Нотатки Майстра\nТаємний орден у підземеллі.\n"
+                if line.startswith("name_uk:"):
+                    lines[idx] = f"name_uk: {new_uk}"
+            txt = "\n".join(lines) + "\n\n## GM Notes\nSecret order in the dungeon.\n"
             with open(target_md, "w", encoding="utf-8") as f:
                 f.write(txt)
 
@@ -1679,7 +1679,7 @@ class TestFeriaSim(unittest.TestCase):
             RP.write_all(sim, vault_dir)
             found_note = False
             for fn in os.listdir(st_dir):
-                if fn.endswith(".md") and "Таємний орден у підземеллі." in open(os.path.join(st_dir, fn), encoding="utf-8").read():
+                if fn.endswith(".md") and "Secret order in the dungeon." in open(os.path.join(st_dir, fn), encoding="utf-8").read():
                     found_note = True
                     break
             self.assertTrue(found_note)
@@ -1799,7 +1799,7 @@ class TestFeriaSim(unittest.TestCase):
                 hooks = DT.generate_quest_hooks(app.sim, limit=25)
                 self.assertTrue(any(h["title"] == "Таємниця фоліанта" for h in hooks))
                 gen_npc = DT.generate_npc(app.sim)
-                self.assertIn(gen_npc["name"], {"Архімаг Валторн", "Сер Годфрі де Сейнін"})
+                self.assertTrue(any(x in gen_npc["name"] for x in ("Валторн", "Годфрі де Сейнін")), gen_npc)
 
                 with mock.patch.object(cli, "WORLD_FILE", wpath), \
                      mock.patch.object(cli, "JOURNAL_FILE", jpath), \

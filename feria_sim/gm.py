@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Правки майстра гри над живим світом.
+"""GM overrides over the live world.
 
-Усе зберігається в ``world["gm_edits"]`` (versioned блок v1): нотатки на карті,
-додатковий попит ринків, стан ребер і кастомні магістралі. Модуль навмисно
-не редагує ``world["edges"]``: маршрути лише посилаються на вже існуючі ребра.
-Клієнтські значення завжди перевіряються й перераховуються на сервері.
+Everything is stored in ``world["gm_edits"]`` (versioned v1 block): map notes,
+extra market demand, edge condition, and custom highways. This module
+intentionally never mutates ``world["edges"]``: routes only reference existing
+edges. Client values are always validated and recomputed on the server.
 """
 import math
 
@@ -35,7 +35,7 @@ def _clamp(x, lo, hi):
 
 
 def _int(value, default=None, lo=None, hi=None):
-    """Канонічне ціле: bool і '01' не приймаємо."""
+    """Canonical integer: rejects bool and '01'."""
     if value is None or isinstance(value, bool):
         return default
     try:
@@ -68,7 +68,7 @@ def _text(value, limit, default=""):
 
 
 def _known(sim, kind, value):
-    """ID об'єкта, який справді існує у світі (None для необов'язкового посилання)."""
+    """Object ID that actually exists in the world (None for optional reference)."""
     if value is None or value == "":
         return None
     iid = _int(value, lo=0)
@@ -111,7 +111,7 @@ def _note(sim, w, raw, used=None):
         id=nid,
         x=round(_clamp(_finite(raw.get("x"), 0.0), 0.0, width), 1),
         y=round(_clamp(_finite(raw.get("y"), 0.0), 0.0, height), 1),
-        title=_text(raw.get("title"), 120) or "Нотатка",
+        title=_text(raw.get("title"), 120) or "Note",
         text=_text(raw.get("text"), MAX_TEXT_FIELD),
         color=color,
     )
@@ -121,7 +121,7 @@ def _note(sim, w, raw, used=None):
 
 
 def ensure_edits(w, sim=None):
-    """Створює/санітизує блок правок; повертає канонічний словник."""
+    """Create/sanitize the gm_edits block; return canonical dictionary."""
     if not isinstance(w, dict):
         return dict(v=VERSION, notes=[], markets={}, edges={}, routes=[])
     raw = w.get("gm_edits")
@@ -182,7 +182,7 @@ def ensure_edits(w, sim=None):
 
 
 def _route_from_saved(sim, raw, used=None, edge_overrides=None):
-    """Перевіряє збережений маршрут і перераховує dist/cap/sea з ребер."""
+    """Validate a saved route and recompute dist/cap/sea from edges."""
     if not isinstance(raw, dict) or sim is None:
         return None
     rid = _int(raw.get("id"), lo=1000, hi=10 ** 9)
@@ -208,7 +208,7 @@ def _route_from_saved(sim, raw, used=None, edge_overrides=None):
             return None
     if cur != mids[-1]:
         return None
-    return _route_metrics(sim, rid, _text(raw.get("name"), 120) or f"Маршрут {rid}",
+    return _route_metrics(sim, rid, _text(raw.get("name"), 120) or f"Route {rid}",
                           mids, legs, edge_overrides)
 
 
@@ -229,29 +229,29 @@ def _route_metrics(sim, rid, name, mids, legs, edge_overrides=None):
 
 
 def _build_route(sim, payload, edits):
-    """Будує неперервний маршрут тільки з існуючих ребер карти."""
+    """Build a contiguous route solely from existing map edges."""
     raw_mids = payload.get("markets")
     if not isinstance(raw_mids, (list, tuple)) or len(raw_mids) < 2:
         raw_mids = [payload.get("from"), payload.get("to")]
     if len(raw_mids) < 2:
-        raise ValueError("Вкажіть принаймні два ринки")
+        raise ValueError("Specify at least two markets")
     mids = []
     for raw in raw_mids:
         mid = _int(raw, lo=0)
         if mid is None or mid not in sim.markets:
-            raise ValueError("Невірний ринок у маршруті")
+            raise ValueError("Invalid market in route")
         if mid in mids:
-            raise ValueError("Маршрут не може повторювати ринок")
+            raise ValueError("Route cannot repeat a market")
         mids.append(mid)
 
     legs = []
     for a, b in zip(mids, mids[1:], strict=False):
         part = RT.shortest_path(sim, a, b)
         if part is None:
-            raise ValueError(f"Немає шляху між ринками {a} та {b}")
+            raise ValueError(f"No path between markets {a} and {b}")
         legs.extend(part)
     if not legs or len(set(legs)) != len(legs):
-        raise ValueError("Маршрут містить петлю або не існує")
+        raise ValueError("Route contains a loop or does not exist")
 
     path = [mids[0]]
     cur = mids[0]
@@ -262,24 +262,24 @@ def _build_route(sim, payload, edits):
         elif cur == e.get("b"):
             cur = e["a"]
         else:
-            raise ValueError("Маршрут не є неперервним")
+            raise ValueError("Route is not contiguous")
         path.append(cur)
     if path[-1] != mids[-1]:
-        raise ValueError("Кінцевий ринок маршруту не збігається")
+        raise ValueError("Route destination market mismatch")
 
     existing = {r["id"] for r in edits["routes"]}
     rid = _int(payload.get("id"), lo=1000, hi=10 ** 9)
     if rid is None:
         rid = max([999] + [x for x in existing]) + 1
     if rid > 10 ** 9:
-        raise ValueError("Занадто багато кастомних маршрутів")
+        raise ValueError("Too many custom routes")
     default_name = " → ".join(sim.markets[mid].get("uk", str(mid)) for mid in mids)
     name = _text(payload.get("name"), 120) or default_name
     return _route_metrics(sim, rid, name, path, legs, edits["edges"])
 
 
 def effective_edge(sim, ei):
-    """Фактичні (condition, cap_mult) ребра з правками ГМ."""
+    """Actual (condition, cap_mult) of an edge with GM overrides applied."""
     value = (getattr(sim, "gm_edge", {}) or {}).get(ei) or {}
     condition = _clamp(_finite(value.get("condition"), 1.0), 0.2, 1.0)
     cap_mult = _clamp(_finite(value.get("cap_mult"), 1.0), 0.2, 3.0)
@@ -287,7 +287,7 @@ def effective_edge(sim, ei):
 
 
 def apply_edits(sim):
-    """Застосовує правки до runtime-полів симуляції (ідемпотентно)."""
+    """Apply overrides to runtime simulation fields (idempotently)."""
     edits = ensure_edits(sim.w, sim)
     gm_want = {}
     for mid_raw, payload in edits["markets"].items():
@@ -299,7 +299,7 @@ def apply_edits(sim):
     sim.gm_want = gm_want
     sim.gm_edge = gm_edge
     for mid, m in sim.markets.items():
-        # Без правок не додаємо нових полів у ринки старих сейвів.
+        # Do not add new fields into markets of old saves when there are no overrides.
         bias = gm_want.get(mid)
         if bias:
             m["gm_want"] = dict(bias)
@@ -325,13 +325,13 @@ def apply_edits(sim):
 
 
 def validate_edit(sim, kind, action, payload):
-    """Перевіряє запит без мутації світу; повертає план для ``commit_edit``."""
+    """Validate request without mutating the world; return a plan for ``commit_edit``."""
     if kind not in KINDS:
-        raise ValueError("Невідомий тип правки (note, market, edge або route)")
+        raise ValueError("Unknown edit type (note, market, edge, or route)")
     if action not in ACTIONS:
-        raise ValueError("Невідома дія (upsert або delete)")
+        raise ValueError("Unknown action (upsert or delete)")
     if not isinstance(payload, dict):
-        raise ValueError("Тіло правки має бути об'єктом")
+        raise ValueError("Edit payload must be an object")
     edits = ensure_edits(sim.w, sim)
 
     if kind == "note":
@@ -340,7 +340,7 @@ def validate_edit(sim, kind, action, payload):
         existing = {n["id"]: n for n in edits["notes"]}
         if action == "delete":
             if not nid or nid not in existing:
-                raise ValueError("Нотатку не знайдено")
+                raise ValueError("Note not found")
             return dict(kind=kind, action=action, data=dict(id=nid))
         if not nid:
             used = existing
@@ -350,46 +350,46 @@ def validate_edit(sim, kind, action, payload):
             nid = f"n{idx}"
         for coord in ("x", "y"):
             if coord not in raw or _finite(raw.get(coord), None) is None:
-                raise ValueError(f"Координата {coord} має бути скінченним числом")
+                raise ValueError(f"Coordinate {coord} must be a finite number")
         for link in ("market", "burg", "province"):
             value = raw.get(link)
             if value not in (None, "") and _known(sim, link, value) is None:
-                raise ValueError(f"Посилання {link} не знайдено")
+                raise ValueError(f"Reference {link} not found")
         note = _note(sim, sim.w, dict(raw, id=nid))
         if note is None:
-            raise ValueError("Невірні дані нотатки")
+            raise ValueError("Invalid note data")
         return dict(kind=kind, action=action, data=note)
 
     if kind == "market":
         mid = _int(payload.get("market"), lo=0)
         gid = _int(payload.get("good"), lo=0)
         if mid is None or mid not in sim.markets:
-            raise ValueError("Ринок не знайдено")
+            raise ValueError("Market not found")
         if gid is None or gid not in sim.goods:
-            raise ValueError("Товар не знайдено")
+            raise ValueError("Good not found")
         if action == "delete":
             return dict(kind=kind, action=action, data=dict(market=mid, good=gid))
         want = _clamp(_finite(payload.get("want"), -1.0), 0.0, 100.0)
         if want <= 0.0:
-            raise ValueError("Попит має бути в межах 0..100")
+            raise ValueError("Demand must be within 0..100")
         return dict(kind=kind, action=action,
                     data=dict(market=mid, good=gid, want=round(want, 3)))
 
     if kind == "edge":
         ei = _int(payload.get("edge"), lo=0, hi=max(0, len(sim.edges) - 1))
         if ei is None:
-            raise ValueError("Ребро не знайдено")
+            raise ValueError("Edge not found")
         current = edits["edges"].get(str(ei), {})
         if action == "delete":
             if str(ei) not in edits["edges"]:
-                raise ValueError("Правку ребра не знайдено")
+                raise ValueError("Edge override not found")
             return dict(kind=kind, action=action, data=dict(edge=ei))
         condition = _clamp(_finite(payload.get("condition"),
                                    _finite(current.get("condition"), 1.0)), 0.2, 1.0)
         cap_mult = _clamp(_finite(payload.get("cap_mult"),
                                   _finite(current.get("cap_mult"), 1.0)), 0.2, 3.0)
         if condition >= 1.0 and cap_mult == 1.0:
-            raise ValueError("Немає правки: задайте condition або cap_mult")
+            raise ValueError("No change: set condition or cap_mult")
         return dict(kind=kind, action=action,
                     data=dict(edge=ei, condition=round(condition, 3), cap_mult=round(cap_mult, 3)))
 
@@ -397,14 +397,14 @@ def validate_edit(sim, kind, action, payload):
     existing = {r["id"] for r in edits["routes"]}
     if action == "delete":
         if rid is None or rid not in existing:
-            raise ValueError("Кастомний маршрут не знайдено")
+            raise ValueError("Custom route not found")
         return dict(kind=kind, action=action, data=dict(id=rid))
     route = _build_route(sim, payload, edits)
     return dict(kind=kind, action=action, data=route)
 
 
 def commit_edit(sim, plan):
-    """Застосовує перевірений план і повертає повідомлення для журналу."""
+    """Apply a validated plan and return a journal message."""
     edits = ensure_edits(sim.w, sim)
     kind, action, data = plan["kind"], plan["action"], plan["data"]
 
@@ -413,9 +413,9 @@ def commit_edit(sim, plan):
         edits["notes"] = [n for n in edits["notes"] if n["id"] != data["id"]]
         if action == "upsert":
             edits["notes"].append(data)
-            message = f"нотатка «{data['title']}» збережена"
+            message = f"note '{data['title']}' saved"
         else:
-            message = "нотатка видалена" if len(edits["notes"]) < before else "нотатка не знайдена"
+            message = "note deleted" if len(edits["notes"]) < before else "note not found"
     elif kind == "market":
         mid, gid = str(data["market"]), str(data["good"])
         bucket = edits["markets"].setdefault(mid, dict(want={}))
@@ -426,26 +426,26 @@ def commit_edit(sim, plan):
             bucket["want"].pop(gid, None)
             if not bucket["want"]:
                 edits["markets"].pop(mid, None)
-            message = "правка попиту видалена"
+            message = "demand override deleted"
         else:
             bucket["want"][gid] = data["want"]
-            message = f"попит {LD.good_uk(int(gid), sim.goods)} на ринку {mid}: {data['want']}"
+            message = f"demand for {LD.good_uk(int(gid), sim.goods)} at market {mid}: {data['want']}"
     elif kind == "edge":
         ei = str(data["edge"])
         if action == "delete":
             edits["edges"].pop(ei, None)
-            message = f"правка ребра #{ei} видалена"
+            message = f"edge #{ei} override deleted"
         else:
             edits["edges"][ei] = dict(condition=data["condition"], cap_mult=data["cap_mult"])
-            message = f"ребро #{ei}: стан {data['condition']}, пропускна здатність ×{data['cap_mult']}"
+            message = f"edge #{ei}: condition {data['condition']}, capacity ×{data['cap_mult']}"
     else:
         rid = data["id"]
         edits["routes"] = [r for r in edits["routes"] if r["id"] != rid]
         if action == "upsert":
             edits["routes"].append(data)
-            message = f"маршрут «{data['name']}» збережено"
+            message = f"route '{data['name']}' saved"
         else:
-            message = f"маршрут #{rid} видалено"
+            message = f"route #{rid} deleted"
 
     sim.w["gm_edits"] = edits
     apply_edits(sim)

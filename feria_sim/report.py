@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Текстові звіти та генерація нотаток Obsidian."""
+"""Text reports, Obsidian Markdown vault sync, and Foundry VTT export."""
 import collections
 import json
 import math
@@ -19,7 +19,7 @@ DEFAULT_USER_VAULT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirnam
 DEFAULT_FOUNDRY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                    "DnD1", "D&D1", "Foundry_Imports")
 
-# Обмеження для Journal-імпорту: звіт не має читати нескінченний файл.
+# Limit for journal import: report must not read an unbounded file.
 MAX_JOURNAL_LINES = 50_000
 _UNSAFE_NAME_RE = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
@@ -27,21 +27,21 @@ _UNSAFE_NAME_RE = re.compile(r'[\\/:*?"<>|#^\[\]]')
 def fmt_n(x):
     x = float(x)
     if abs(x) >= 1e6:
-        return f"{x/1e6:.2f} млн"
+        return f"{x/1e6:.2f}M"
     if abs(x) >= 1e3:
-        return f"{x/1e3:.1f} тис."
+        return f"{x/1e3:.1f}k"
     return f"{x:.0f}"
 
 
 def safe(name):
-    """Ім'я файлу зі світових даних: без шляхів, '.'/'..' та порожніх значень."""
+    """Safe filename from world data: no path separators, '.'/'..', or empty values."""
     s = _UNSAFE_NAME_RE.sub("", str(name if name is not None else "")).strip()
     if not s or s in (".", "..") or not s.strip(". "):
         return ""
     return s
 
 
-def file_name(name, fallback="Без назви"):
+def file_name(name, fallback="Untitled"):
     return (safe(name) or fallback) + ".md"
 
 
@@ -54,7 +54,7 @@ def _num(value, default=0.0):
 
 
 def md_escape(value):
-    """Спільне екранування рядків світу для Markdown і YAML."""
+    """Shared escaping of world strings for Markdown and YAML."""
     s = "" if value is None else str(value)
     s = s.replace("\\", "\\\\")
     for ch in ("|", "[", "]", "<", ">", "`", "*", "_"):
@@ -99,7 +99,7 @@ def _vault_target(vault, path, used=None):
     root = os.path.abspath(vault)
     target = os.path.abspath(path)
     if not _within(root, target):
-        raise ValueError(f"Шлях {path!r} виходить за межі сховища {vault!r}")
+        raise ValueError(f"Path {path!r} escapes vault {vault!r}")
     if used is not None:
         key = os.path.normcase(target)
         if key in used:
@@ -108,7 +108,7 @@ def _vault_target(vault, path, used=None):
             while os.path.normcase(f"{base}-{i}{ext}") in used:
                 i += 1
             target = f"{base}-{i}{ext}"
-            print(f"Попередження: дублікат назви {path!r} → {os.path.basename(target)}")
+            print(f"Warning: duplicate name {path!r} -> {os.path.basename(target)}")
         used.add(os.path.normcase(target))
     return target
 
@@ -129,18 +129,18 @@ def state_summary(sim, sid):
 
 def status_text(sim):
     w = sim.w
-    lines = [f"Дата: {E.date_str(w)}   Війн: {len(w['wars'])}   Подій у журналі: {len(w['journal'])}"]
+    lines = [f"Date: {E.date_str(w)}   Wars: {len(w['wars'])}   Journal events: {len(w['journal'])}"]
     tot_pop = sum(st.get("pop", 0) for st in sim.states.values())
     tot_gdp = sum(st.get("gdp", 0) for st in sim.states.values())
-    lines.append(f"Населення світу: {fmt_n(tot_pop)}   ВВП/міс: {fmt_n(tot_gdp)} од.   Індекс цін їжі: {sim.price_index('food'):.2f}")
+    lines.append(f"World population: {fmt_n(tot_pop)}   GDP/mo: {fmt_n(tot_gdp)} u.   Food price index: {sim.price_index('food'):.2f}")
     top = sorted(sim.states.items(), key=lambda kv: -kv[1].get("gdp", 0))[:12]
-    lines.append("\nТоп держав за ВВП:")
-    lines.append(f"{'Держава':<32} {'Насел.':>10} {'ВВП':>10} {'Казна':>10} {'Стаб':>5} {'Сила':>11}")
+    lines.append("\nTop states by GDP:")
+    lines.append(f"{'State':<32} {'Pop.':>10} {'GDP':>10} {'Treasury':>10} {'Stab':>5} {'Power':>11}")
     for sid, st in top:
         s = state_summary(sim, sid)
         lines.append(f"{st['uk'][:31]:<32} {fmt_n(s['pop']):>10} {fmt_n(s['gdp']):>10} {fmt_n(s['treasury']):>10} {s['stab']:>5.0f} {fmt_n(s['power']):>11}")
     if w["wars"]:
-        lines.append("\nВійни:")
+        lines.append("\nWars:")
         for wr in w["wars"]:
             lines.append("  " + wars_line(sim, wr))
     return "\n".join(lines)
@@ -154,14 +154,14 @@ def wars_line(sim, wr):
     except (TypeError, ValueError):
         score = 0.0
     since = f"{month_name(wr.get('start_month'))[:3]} {wr.get('start_year', '—')}"
-    return (f"{md_escape(wr.get('name', '—'))}: [{a}] ↔ [{d}] з {since}, рахунок {score:+.0f} "
-            f"(+ на користь агресора), захоплено міст: {len(wr.get('captured') or [])}")
+    return (f"{md_escape(wr.get('name', '—'))}: [{a}] <-> [{d}] since {since}, score {score:+.0f} "
+            f"(+ favors aggressor), cities captured: {len(wr.get('captured') or [])}")
 
 
 def wars_text(sim):
     w = sim.w
     if not w["wars"]:
-        return "Активних війн немає."
+        return "No active wars."
     return "\n".join(wars_line(sim, wr) for wr in w["wars"])
 
 
@@ -180,18 +180,18 @@ def state_text(sim, sid):
     s = state_summary(sim, sid)
     r = st["ruler"]
     lines = [f"{st['uk']} ({st['name']}) — {st['continent']}, {st['gov_text']}",
-             f"Правитель: {r['name']}" + (f", {r['age']} р." if r["age"] else "") + f"; риси: {', '.join(LD.RULER_TRAITS[t]['label'] for t in r['traits'])}",
-             f"Культура: {st['culture_name']}; релігія: {st['religion_name']}; валюта: {st['coins']}",
-             f"Населення {fmt_n(s['pop'])}; міст {len(sim.state_burgs.get(sid, []))}; столиця {sim.bname(st['capital'])}",
-             f"ВВП/міс {fmt_n(s['gdp'])}; казна {fmt_n(s['treasury'])} (борг {fmt_n(s['debt'])}); дохід {fmt_n(s['rev'])}, витрати {fmt_n(s['exp'])}",
-             f"Стабільність {s['stab']:.0f}; легітимність {st['legitimacy']:.0f}; виснаження війною {st['war_exhaustion']:.0f}; задоволення їжею {st['food_sat']*100:.0f}%",
-             f"Армія: {', '.join(f'{u} {n}' for u, n in st['army'].items())} (сила {fmt_n(s['power'])}, готовність {st['readiness']:.2f})"]
+             f"Ruler: {r['name']}" + (f", age {r['age']}" if r["age"] else "") + f"; traits: {', '.join(LD.RULER_TRAITS[t]['label'] for t in r['traits'])}",
+             f"Culture: {st['culture_name']}; religion: {st['religion_name']}; currency: {st['coins']}",
+             f"Population {fmt_n(s['pop'])}; cities {len(sim.state_burgs.get(sid, []))}; capital {sim.bname(st['capital'])}",
+             f"GDP/mo {fmt_n(s['gdp'])}; treasury {fmt_n(s['treasury'])} (debt {fmt_n(s['debt'])}); revenue {fmt_n(s['rev'])}, expense {fmt_n(s['exp'])}",
+             f"Stability {s['stab']:.0f}; legitimacy {st['legitimacy']:.0f}; war exhaustion {st['war_exhaustion']:.0f}; food satisfaction {st['food_sat']*100:.0f}%",
+             f"Army: {', '.join(f'{u} {n}' for u, n in st['army'].items())} (power {fmt_n(s['power'])}, readiness {st['readiness']:.2f})"]
     low, high = top_relations(sim, sid, 4)
-    lines.append("Найгірші відносини: " + ", ".join(f"{sim.sname(o)} ({sc:+.0f})" for sc, o in low))
-    lines.append("Найкращі відносини: " + ", ".join(f"{sim.sname(o)} ({sc:+.0f})" for sc, o in high))
+    lines.append("Worst relations: " + ", ".join(f"{sim.sname(o)} ({sc:+.0f})" for sc, o in low))
+    lines.append("Best relations: " + ", ".join(f"{sim.sname(o)} ({sc:+.0f})" for sc, o in high))
     ws = PO.in_war(sim, sid)
     if ws:
-        lines.append("Війни: " + "; ".join(wr["name"] for wr in ws))
+        lines.append("Wars: " + "; ".join(wr["name"] for wr in ws))
     return "\n".join(lines)
 
 
@@ -199,21 +199,21 @@ def city_text(sim, bid):
     b = sim.burgs[bid]
     m = sim.markets[b["market"]]
     sid = b["state"]
-    lines = [f"{b['uk']} ({b['name']}) — {sim.sname(sid)}; ринок {m['uk']}",
-             f"Населення: міське {fmt_n(b['pop'])}, сільське {fmt_n(b['rural'])}; {'порт, ' if b['port'] else ''}{'мури, ' if b['walls'] else ''}{'храм' if b['temple'] else ''}",
-             "Задоволення потреб: " + ", ".join(f"{LD.CATEGORY_UK[c]} {v*100:.0f}%" for c, v in b.get("sat", {}).items()),
-             "Ціни ринку (відхилення від бази):"]
+    lines = [f"{b['uk']} ({b['name']}) — {sim.sname(sid)}; market {m['uk']}",
+             f"Population: urban {fmt_n(b['pop'])}, rural {fmt_n(b['rural'])}; {'port, ' if b['port'] else ''}{'walls, ' if b['walls'] else ''}{'temple' if b['temple'] else ''}",
+             "Needs satisfaction: " + ", ".join(f"{LD.CATEGORY_UK[c]} {v*100:.0f}%" for c, v in b.get("sat", {}).items()),
+             "Market prices (% of base):"]
     rows = []
     for g, p in m["price"].items():
         base = max(float(sim.goods[g]["value"]), 1e-9)
         rows.append((p / base, g, p))
     rows.sort()
     for r, g, p in rows[:6] + rows[-6:]:
-        lines.append(f"  {LD.good_uk(g, sim.goods):<18}{p:7.2f} од. ({LD.fmt_coins(p)}) {r*100:5.0f}% бази, запас {m['stock'].get(g,0):9.1f}")
+        lines.append(f"  {LD.good_uk(g, sim.goods):<18}{p:7.2f} u. ({LD.fmt_coins(p)}) {r*100:5.0f}% base, stock {m['stock'].get(g,0):9.1f}")
     retail = DT.city_retail_prices(sim, bid)
-    lines.append("Роздрібні D&D-ціни (витяг):")
+    lines.append("Retail D&D prices (excerpt):")
     for it in retail["items"][:8]:
-        lines.append(f"  {it['name']:<32} {it['coins']} ({it['pct']}% бази, {it['status']})")
+        lines.append(f"  {it['name']:<32} {it['coins']} ({it['pct']}% base, {it['status']})")
     return "\n".join(lines)
 
 
@@ -230,25 +230,25 @@ def province_text(sim, pid):
     reg_specialties = ", ".join(LD.good_uk(g, sim.goods) for g in (reg.get("specialties") or [])
                                 if g in sim.goods)
     center_geo = (geo.get("market_geo") or {}).get(sim.burgs.get(pr.get("burg"), {}).get("market")) or {}
-    geo_line = f"Географія: {reg.get('band', '—')}" + (f", біом {reg['biome']}" if reg.get("biome") is not None else "")
+    geo_line = f"Geography: {reg.get('band', '—')}" + (f", biome {reg['biome']}" if reg.get("biome") is not None else "")
     if reg.get("coast"):
-        geo_line += ", узбережжя"
+        geo_line += ", coast"
     if reg.get("river"):
-        geo_line += ", річка"
+        geo_line += ", river"
     if center_geo.get("lat") is not None:
-        geo_line += f"; широта {center_geo['lat']}°"
+        geo_line += f"; latitude {center_geo['lat']}°"
     pop_tot = sum(b["pop"] + b["rural"] for b in p_burgs)
-    status = f"Окупована ({sim.sname(occ)})" if occ else (f"В облозі ({pr.get('siege', 0):.0f}%)" if pr.get("siege", 0) > 0 else ("Корінна земля" if core == sid else f"Анексована (корінна: {sim.sname(core)})"))
+    status = f"Occupied ({sim.sname(occ)})" if occ else (f"Besieged ({pr.get('siege', 0):.0f}%)" if pr.get("siege", 0) > 0 else ("Core territory" if core == sid else f"Annexed (core: {sim.sname(core)})"))
     lines = [
         f"{pr['uk']} ({pr['name']}) — {sim.sname(sid)} [{status}]",
-        f"Адмін. центр: {sim.bname(pr.get('burg'))}; населення провінції: {fmt_n(pop_tot)} ({len(p_burgs)} міст)",
-        f"Намісник: {gov.get('name', '—')}" + (f", {gov['age']} р." if gov.get("age") else "") + f"; риси: {traits}; лояльність: {gov.get('loyalty', 70):.0f}%",
-        f"Герб: {pr.get('blazon', '—')}",
-        f"Економічний профіль: {pr.get('specialty', '—')}",
+        f"Admin hub: {sim.bname(pr.get('burg'))}; province population: {fmt_n(pop_tot)} ({len(p_burgs)} cities)",
+        f"Governor: {gov.get('name', '—')}" + (f", age {gov['age']}" if gov.get("age") else "") + f"; traits: {traits}; loyalty: {gov.get('loyalty', 70):.0f}%",
+        f"Blazon: {pr.get('blazon', '—')}",
+        f"Economic profile: {pr.get('specialty', '—')}",
         geo_line,
-        f"Регіональні товари: {reg_specialties or '—'}",
-        f"Лор: {pr.get('lore', '—')}",
-        "Міста провінції: " + ", ".join(f"{b['uk']} ({fmt_n(b['pop'] + b['rural'])})" for b in p_burgs[:10]),
+        f"Regional goods: {reg_specialties or '—'}",
+        f"Lore: {pr.get('lore', '—')}",
+        "Province cities: " + ", ".join(f"{b['uk']} ({fmt_n(b['pop'] + b['rural'])})" for b in p_burgs[:10]),
     ]
     return "\n".join(lines)
 
@@ -256,11 +256,11 @@ def province_text(sim, pid):
 # ---------------------------------------------------------------------------
 # Obsidian
 # ---------------------------------------------------------------------------
-HDR = "---\ntags: [симуляція, авто]\nоновлено: \"{d}\"\n---\n> [!warning] Файл генерується автоматично (`python -m feria_sim report`). Ручні правки буде перезаписано.\n\n"
+HDR = "---\ntags: [simulation, auto]\nupdated: \"{d}\"\n---\n> [!warning] Auto-generated (`python -m feria_sim report`). Manual edits will be overwritten.\n\n"
 
 
 def _w(path, text, vault=None, used=None):
-    """Атомарний запис із перевіркою, що файл лишається всередині vault."""
+    """Atomic write verifying the target file stays inside the vault."""
     target = _vault_target(vault, path, used) if vault is not None else os.path.abspath(path)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", suffix=".md", dir=os.path.dirname(target))
@@ -278,7 +278,7 @@ def write_all(sim, vault=None):
         if sim.w.get("meta", {}).get("is_feria", True):
             vault = DEFAULT_VAULT
         else:
-            vault = os.path.join(DEFAULT_VAULT, safe(sim.w.get("meta", {}).get("world_name", "Світ")))
+            vault = os.path.join(DEFAULT_VAULT, safe(sim.w.get("meta", {}).get("world_name", "World")))
     d = E.date_str(sim.w)
     hdr = HDR.format(d=d)
     used = set()
@@ -290,52 +290,52 @@ def write_all(sim, vault=None):
     n += write_journal(sim, vault, hdr, used=used)
     n += write_misc(sim, vault, hdr, used=used)
     n += write_session_prep(sim, vault, hdr, used=used)
-    print(f"Нотатки Obsidian оновлено: {n} файлів → {vault}")
+    print(f"Obsidian notes updated: {n} files -> {vault}")
 
 
 def write_dashboard(sim, vault, hdr, used=None):
     w = sim.w
     tot_pop = sum(st.get("pop", 0) for st in sim.states.values())
     tot_gdp = sum(st.get("gdp", 0) for st in sim.states.values())
-    L = [hdr, f"# Дашборд симуляції Ферії\n\n**Дата:** {md_escape(E.date_str(w))}  \n**Населення світу:** {fmt_n(tot_pop)}  \n"
-         f"**ВВП за місяць:** {fmt_n(tot_gdp)} од. (1 од. = {md_escape(LD.fmt_coins(1))})  \n**Індекс цін на їжу:** {sim.price_index('food'):.2f} (1.00 = база)  \n"
-         f"**Активних війн:** {len(w.get('wars') or [])}  \n\nНавігація: [[Наступна сесія]] · [[Війни]] · [[Товари]] · [[Квести]] · [[Маршрути та небезпека]] · [[Персонажі та фракції]] · [[Гільдії та найманці]] · [[Похід на Кірос]] · [[Правила симуляції]]\n"]
-    L.append("\n## Держави (за ВВП)\n\n| Держава | Континент | Населення | ВВП/міс | Казна | Стабільність | Армія (сила) | Годування |\n|---|---|---:|---:|---:|---:|---:|---:|")
+    L = [hdr, f"# Feria Simulation Dashboard\n\n**Date:** {md_escape(E.date_str(w))}  \n**World Population:** {fmt_n(tot_pop)}  \n"
+         f"**Monthly GDP:** {fmt_n(tot_gdp)} u. (1 u. = {md_escape(LD.fmt_coins(1))})  \n**Food Price Index:** {sim.price_index('food'):.2f} (1.00 = base)  \n"
+         f"**Active Wars:** {len(w.get('wars') or [])}  \n\nNavigation: [[Next Session]] · [[Wars]] · [[Goods]] · [[Quests]] · [[Routes & Hazards]] · [[Characters & Factions]] · [[Guilds & Mercenaries]] · [[Crusade to Kiros]] · [[Simulation Rules]]\n"]
+    L.append("\n## States (by GDP)\n\n| State | Continent | Population | GDP/mo | Treasury | Stability | Army Power | Food Sat. |\n|---|---|---:|---:|---:|---:|---:|---:|")
     for sid, st in sorted(sim.states.items(), key=lambda kv: -_num(kv[1].get("gdp"), 0.0)):
         s = state_summary(sim, sid)
         uk = md_escape(st.get("uk", "—"))
-        slink = safe(st.get("uk")) or "Без назви"
-        L.append(f"| [[Держави/{slink}\\|{uk}]] | {md_escape(st.get('continent'))} | {fmt_n(s['pop'])} | "
+        slink = safe(st.get("uk")) or "Untitled"
+        L.append(f"| [[States/{slink}\\|{uk}]] | {md_escape(st.get('continent'))} | {fmt_n(s['pop'])} | "
                  f"{fmt_n(s['gdp'])} | {fmt_n(s['treasury'])} | {s['stab']:.0f} | {fmt_n(s['power'])} | "
                  f"{_num(st.get('food_sat'))*100:.0f}% |")
-    L.append("\n## Війни\n")
-    L.append("\n".join("- " + wars_line(sim, wr) for wr in (w.get("wars") or []) if isinstance(wr, dict)) or "Мир.")
-    L.append("\n## Активні події\n")
+    L.append("\n## Wars\n")
+    L.append("\n".join("- " + wars_line(sim, wr) for wr in (w.get("wars") or []) if isinstance(wr, dict)) or "Peace.")
+    L.append("\n## Active Events\n")
     ev = sorted((e for e in (w.get("active_events") or []) if isinstance(e, dict)),
                 key=lambda e: -_num(e.get("sev"), 1.0))[:25]
     y0 = _num((w.get("meta") or {}).get("start_year", LD.START_YEAR), LD.START_YEAR)
     lines = []
     for e in ev:
         until = _num(e.get("until"), 0.0)
-        lines.append(f"- **{md_escape(e.get('title'))}** ({md_escape(e.get('target'))}, ступінь {_num(e.get('sev'), 1.0):.0f}, "
-                     f"до {int(until) // 12 + int(y0)} р.): {md_escape(e.get('text'))}")
+        lines.append(f"- **{md_escape(e.get('title'))}** ({md_escape(e.get('target'))}, severity {_num(e.get('sev'), 1.0):.0f}, "
+                     f"until {int(until) // 12 + int(y0)}): {md_escape(e.get('text'))}")
     L.append("\n".join(lines) or "—")
-    L.append("\n## Останні важливі події\n")
+    L.append("\n## Recent Major Events\n")
     for r in [r for r in (w.get("journal") or []) if isinstance(r, dict) and _num(r.get("sev"), 1.0) >= 2][-30:][::-1]:
         L.append(f"- *{month_name(r.get('m'))} {md_escape(r.get('y'))}* — {md_escape(r.get('text'))}")
-    _w(os.path.join(vault, "Дашборд.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    _w(os.path.join(vault, "Dashboard.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 
 def _extract_gm_notes(path):
-    """Зберігає ручний розділ '## Нотатки Майстра' між повторними генераціями нотатки."""
+    """Preserve the manual '## GM Notes' section across note regenerations."""
     if not os.path.isfile(path):
         return ""
     try:
         txt = open(path, encoding="utf-8").read()
     except (OSError, UnicodeError):
         return ""
-    m = re.search(r'(?m)^## Нотатки Майстра\s*\n(.*)', txt, re.DOTALL)
+    m = re.search(r'(?m)^## (?:GM Notes|Нотатки Майстра)\s*\n(.*)', txt, re.DOTALL)
     if not m:
         return ""
     body = m.group(1)
@@ -347,7 +347,7 @@ def _extract_gm_notes(path):
 
 def write_states(sim, vault, hdr, used=None):
     n = 0
-    states_dir = os.path.join(vault, "Держави")
+    states_dir = os.path.join(vault, "States")
     for sid, st in sim.states.items():
         burgs_list = sim.state_burgs.get(sid, [])
         if not burgs_list:
@@ -357,90 +357,90 @@ def write_states(sim, vault, hdr, used=None):
         old_gm_notes = _extract_gm_notes(target_path)
         s = state_summary(sim, sid)
         r = st.get("ruler") or {}
-        fm = (f"---\ntags: [симуляція, авто, держава]\nstate_id: {int(sid)}\n"
-              f"назва_укр: {yaml_scalar(st.get('uk'))}\n"
-              f"оновлено: {yaml_scalar(E.date_str(sim.w))}\n"
-              f"континент: {yaml_scalar(st.get('continent'))}\n"
-              f"правитель: {yaml_scalar(r.get('name', '—'))}\n"
-              f"династія: {yaml_scalar(r.get('dynasty', ''))}\n"
-              f"валюта: {yaml_scalar(st.get('coins'))}\n"
-              f"устрій: {yaml_scalar(st.get('gov_text'))}\n"
-              f"населення: {int(_num(s['pop']))}\nввп_міс: {_num(s['gdp']):.1f}\nказна: {_num(s['treasury']):.1f}\n"
-              f"стабільність: {_num(s['stab']):.1f}\nсила_армії: {_num(s['power']):.1f}\n"
-              f"війни: {len(PO.in_war(sim, sid))}\n---\n")
+        fm = (f"---\ntags: [simulation, auto, state]\nstate_id: {int(sid)}\n"
+              f"name_uk: {yaml_scalar(st.get('uk'))}\n"
+              f"updated: {yaml_scalar(E.date_str(sim.w))}\n"
+              f"continent: {yaml_scalar(st.get('continent'))}\n"
+              f"ruler: {yaml_scalar(r.get('name', '—'))}\n"
+              f"dynasty: {yaml_scalar(r.get('dynasty', ''))}\n"
+              f"coins: {yaml_scalar(st.get('coins'))}\n"
+              f"gov: {yaml_scalar(st.get('gov_text'))}\n"
+              f"population: {int(_num(s['pop']))}\ngdp_month: {_num(s['gdp']):.1f}\ntreasury: {_num(s['treasury']):.1f}\n"
+              f"stability: {_num(s['stab']):.1f}\narmy_power: {_num(s['power']):.1f}\n"
+              f"wars: {len(PO.in_war(sim, sid))}\n---\n")
         uk = md_escape(st.get("uk", "—"))
         lore = md_escape(st.get("lore"))
-        L = [fm, "> [!warning] Файл генерується автоматично (секція «Нотатки Майстра» нижче зберігається).\n", f"# {uk}\n",
-             f"*{md_escape(st.get('full_name'))}* · {md_escape(st.get('continent'))} · [[Світ]]\n",
+        L = [fm, "> [!warning] Auto-generated file (the '## GM Notes' section below is preserved).\n", f"# {uk}\n",
+             f"*{md_escape(st.get('full_name'))}* · {md_escape(st.get('continent'))} · [[World]]\n",
              lore + "\n" if lore else ""]
         traits = ", ".join(md_escape((LD.RULER_TRAITS.get(t) or {}).get("label", t))
                            for t in (r.get("traits") or []))
         age = r.get("age")
-        L.append(f"- **Правитель:** {md_escape(r.get('name', '—'))}" + (f" ({_num(age):.0f} р.)" if age else "") +
+        L.append(f"- **Ruler:** {md_escape(r.get('name', '—'))}" + (f" (age {_num(age):.0f})" if age else "") +
                  f" — {traits}")
-        L.append(f"- **Форма правління:** {md_escape(st.get('gov_text'))}\n"
-                 f"- **Культура / релігія:** {md_escape(st.get('culture_name'))} / {md_escape(st.get('religion_name'))}\n"
-                 f"- **Валюта:** {md_escape(st.get('coins'))}")
-        L.append(f"- **Населення:** {fmt_n(s['pop'])} · **міст:** {len(burgs_list)} · "
-                 f"**столиця:** {md_escape(sim.bname(st.get('capital')))}")
-        L.append(f"- **Економіка:** ВВП/міс {fmt_n(s['gdp'])} од.; казна {fmt_n(s['treasury'])} "
-                 f"({md_escape(LD.fmt_coins(s['treasury']))}); борг {fmt_n(s['debt'])}")
+        L.append(f"- **Government:** {md_escape(st.get('gov_text'))}\n"
+                 f"- **Culture / Religion:** {md_escape(st.get('culture_name'))} / {md_escape(st.get('religion_name'))}\n"
+                 f"- **Currency:** {md_escape(st.get('coins'))}")
+        L.append(f"- **Population:** {fmt_n(s['pop'])} · **cities:** {len(burgs_list)} · "
+                 f"**capital:** {md_escape(sim.bname(st.get('capital')))}")
+        L.append(f"- **Economy:** GDP/mo {fmt_n(s['gdp'])} u.; treasury {fmt_n(s['treasury'])} "
+                 f"({md_escape(LD.fmt_coins(s['treasury']))}); debt {fmt_n(s['debt'])}")
         ib = st.get("income_breakdown") or {}
         if isinstance(ib, dict) and ib:
-            L.append("- **Бюджет/міс:** " + ", ".join(f"{md_escape(k)} {_num(v):,.0f}" for k, v in ib.items()))
-        L.append(f"- **Стабільність:** {_num(st.get('stability')):.0f} · легітимність {_num(st.get('legitimacy')):.0f} · "
-                 f"виснаження війною {_num(st.get('war_exhaustion')):.0f} · їжа {_num(st.get('food_sat'))*100:.0f}%")
+            L.append("- **Budget/mo:** " + ", ".join(f"{md_escape(k)} {_num(v):,.0f}" for k, v in ib.items()))
+        L.append(f"- **Stability:** {_num(st.get('stability')):.0f} · legitimacy {_num(st.get('legitimacy')):.0f} · "
+                 f"war exhaustion {_num(st.get('war_exhaustion')):.0f} · food {_num(st.get('food_sat'))*100:.0f}%")
         army = st.get("army") or {}
         if not isinstance(army, dict):
             army = {}
-        L.append("- **Армія:** " + ", ".join(f"{md_escape(u)} {_num(c):.0f}" for u, c in army.items()) +
-                 f" (сила {fmt_n(s['power'])}, готовність {_num(st.get('readiness')):.2f})")
+        L.append("- **Army:** " + ", ".join(f"{md_escape(u)} {_num(c):.0f}" for u, c in army.items()) +
+                 f" (power {fmt_n(s['power'])}, readiness {_num(st.get('readiness')):.2f})")
         mercs = st.get("mercs") or []
         if isinstance(mercs, list) and mercs:
-            L.append("- **Найманці:** " + ", ".join(md_escape(m.get("name", "—")) for m in mercs if isinstance(m, dict)))
+            L.append("- **Mercenaries:** " + ", ".join(md_escape(m.get("name", "—")) for m in mercs if isinstance(m, dict)))
         ws = PO.in_war(sim, sid)
-        L.append("\n## Війни\n" + ("\n".join("- " + wars_line(sim, wr) for wr in ws if isinstance(wr, dict)) or "Мир."))
+        L.append("\n## Wars\n" + ("\n".join("- " + wars_line(sim, wr) for wr in ws if isinstance(wr, dict)) or "Peace."))
         low, high = top_relations(sim, sid, 5)
-        L.append("\n## Відносини\n\n**Найгірші:** " +
+        L.append("\n## Relations\n\n**Worst:** " +
                  ", ".join(f"{md_escape(sim.sname(o))} ({_num(sc):+.0f})" for sc, o in low) +
-                 "\n\n**Найкращі:** " +
+                 "\n\n**Best:** " +
                  ", ".join(f"{md_escape(sim.sname(o))} ({_num(sc):+.0f})" for sc, o in high))
         bl = sorted(burgs_list, key=lambda b: -_num(sim.burgs[b].get("pop")))[:12]
-        L.append("\n## Найбільші міста\n\n| Місто | Населення | Ринок | Особливості |\n|---|---:|---|---|")
+        L.append("\n## Largest Cities\n\n| City | Population | Market | Features |\n|---|---:|---|---|")
         for b in bl:
             bb = sim.burgs[b]
             mk = sim.markets.get(bb.get("market")) or {}
             mk_name = md_escape(mk.get("uk", "—"))
             L.append(f"| {md_escape(bb.get('uk'))} | {fmt_n(_num(bb.get('pop')) + _num(bb.get('rural')))} | "
-                     f"[[Ринки/{safe(mk.get('uk')) or 'Без назви'}\\|{mk_name}]] | "
-                     f"{'столиця ' if bb.get('capital') else ''}{'порт ' if bb.get('port') else ''}"
-                     f"{'мури ' if bb.get('walls') else ''}{'храм' if bb.get('temple') else ''} |")
+                     f"[[Markets/{safe(mk.get('uk')) or 'Untitled'}\\|{mk_name}]] | "
+                     f"{'capital ' if bb.get('capital') else ''}{'port ' if bb.get('port') else ''}"
+                     f"{'walls ' if bb.get('walls') else ''}{'temple' if bb.get('temple') else ''} |")
         pids = sim.state_provinces.get(sid, [])
         if pids:
-            L.append("\n## Провінції та намісники\n\n| Провінція | Центр | Намісник | Лояльність | Спеціалізація | Статус |\n|---|---|---|---:|---|---|")
+            L.append("\n## Provinces & Governors\n\n| Province | Hub | Governor | Loyalty | Specialty | Status |\n|---|---|---|---:|---|---|")
             for pid in sorted(pids, key=lambda x: -sum(_num(sim.burgs[b].get("pop")) + _num(sim.burgs[b].get("rural"))
                                                        for b in (sim.provinces.get(x) or {}).get("burgs", []) if b in sim.burgs))[:25]:
                 pr = sim.provinces.get(pid) or {}
                 gov = pr.get("governor") or {}
                 occ = pr.get("occupied_by")
                 siege = _num(pr.get("siege"))
-                st_str = (f"Окупована ({md_escape(sim.sname(occ))})" if occ else
-                          (f"Облога {siege:.0f}%" if siege > 0 else
-                           ("Корінна" if pr.get("core_state", sid) == sid else
-                            f"Анексована ({md_escape(sim.sname(pr.get('core_state')))})")))
+                st_str = (f"Occupied ({md_escape(sim.sname(occ))})" if occ else
+                          (f"Siege {siege:.0f}%" if siege > 0 else
+                           ("Core" if pr.get("core_state", sid) == sid else
+                            f"Annexed ({md_escape(sim.sname(pr.get('core_state')))})")))
                 L.append(f"| {md_escape(pr.get('uk'))} | {md_escape(sim.bname(pr.get('burg')))} | "
                          f"{md_escape(gov.get('name', '—'))} | {_num(gov.get('loyalty'), 70):.0f}% | "
                          f"{md_escape(pr.get('specialty', '—'))} | {st_str} |")
-        L.append(f"\n## Ціни в державі\n\nІндекс цін на їжу: **{sim.price_index('food', sid):.2f}**, "
-                 f"побут: {sim.price_index('utilities', sid):.2f}, розкіш: {sim.price_index('luxury', sid):.2f} "
-                 f"(множник до роздрібних цін з [[Ціна]]).")
+        L.append(f"\n## State Prices\n\nFood price index: **{sim.price_index('food', sid):.2f}**, "
+                 f"utilities: {sim.price_index('utilities', sid):.2f}, luxury: {sim.price_index('luxury', sid):.2f} "
+                 f"(multiplier for retail prices).")
         cap = st.get("capital")
         cap_id = cap if isinstance(cap, int) and cap in sim.burgs else (bl[0] if bl else None)
         if cap_id in sim.burgs:
             try:
                 retail = DT.city_retail_prices(sim, cap_id)
-                L.append(f"\n### Роздрібні D&D-ціни ({md_escape(retail['burg_uk'])})\n\n"
-                         f"| Позиція | Ціна | % бази | Наявність |\n|---|---:|---:|---|")
+                L.append(f"\n### Retail D&D Prices ({md_escape(retail['burg_uk'])})\n\n"
+                         f"| Item | Price | % base | Availability |\n|---|---:|---:|---|")
                 for it in retail["items"][:12]:
                     L.append(f"| {md_escape(it.get('name'))} | {md_escape(it.get('coins'))} | "
                              f"{it.get('pct')}% | {md_escape(it.get('status'))} |")
@@ -448,13 +448,13 @@ def write_states(sim, vault, hdr, used=None):
                 pass
         ev = [r for r in (sim.w.get("journal") or []) if isinstance(r, dict) and
               (sid in (r.get("states") or []) or r.get("state") == sid)][-12:][::-1]
-        L.append("\n## Хроніка\n" + "\n".join(
+        L.append("\n## Chronicle\n" + "\n".join(
             f"- *{month_name(r.get('m'))} {md_escape(r.get('y'))}* — {md_escape(r.get('text'))}" for r in ev))
-        L.append("\n## Нотатки Майстра\n" + (old_gm_notes + "\n" if old_gm_notes else ""))
+        L.append("\n## GM Notes\n" + (old_gm_notes + "\n" if old_gm_notes else ""))
         _w(os.path.join(states_dir, fname), "\n".join(L) + "\n", vault=vault, used=used)
         n += 1
 
-    # Не чіпаємо чужі нотатки: генератор не повинен архівувати користувацькі файли.
+    # Do not touch external notes: generator must not archive user files.
     return n
 
 
@@ -463,9 +463,9 @@ def write_markets(sim, vault, hdr, used=None):
     for mid, m in sim.markets.items():
         sid = sim.market_state.get(mid)
         sname = md_escape(sim.sname(sid))
-        L = [hdr, f"# Ринок {md_escape(m.get('uk'))}\n",
-             f"Держава: [[Держави/{safe(sim.sname(sid)) or 'Без назви'}\\|{sname}]] · "
-             f"міст на ринку: {len(m.get('burgs') or [])} · торгових шляхів: {len(m.get('edges') or [])}\n"]
+        L = [hdr, f"# Market {md_escape(m.get('uk'))}\n",
+             f"State: [[States/{safe(sim.sname(sid)) or 'Untitled'}\\|{sname}]] · "
+             f"cities in market: {len(m.get('burgs') or [])} · trade routes: {len(m.get('edges') or [])}\n"]
         routes = []
         for ei in (m.get("edges") or []):
             edges = sim.edges
@@ -479,24 +479,24 @@ def write_markets(sim, vault, hdr, used=None):
                 continue
             o = e.get("b") if e.get("a") == mid else e.get("a")
             other = sim.markets.get(o) or {}
-            routes.append(f"{md_escape(other.get('uk', '—'))} ({_num(e.get('dist')):.0f} км, "
-                          f"{'море' if e.get('sea') else 'суша'}, потік {_num(e.get('flow')):.0f})")
-        L.append("**Маршрути:** " + "; ".join(routes) + "\n")
-        L.append("| Товар | Ціна | Монети | % бази | Запас |\n|---|---:|---|---:|---:|")
+            routes.append(f"{md_escape(other.get('uk', '—'))} ({_num(e.get('dist')):.0f} km, "
+                          f"{'sea' if e.get('sea') else 'land'}, flow {_num(e.get('flow')):.0f})")
+        L.append("**Routes:** " + "; ".join(routes) + "\n")
+        L.append("| Good | Price | Coins | % base | Stock |\n|---|---:|---|---:|---:|")
         for g in sorted(m.get("price") or {}, key=lambda g: -_num((sim.goods.get(g) or {}).get("value"))):
             p = _num(m["price"][g])
             base = max(_num((sim.goods.get(g) or {}).get("value")), 1e-9)
             unit = md_escape((sim.goods.get(g) or {}).get("unit", "—"))
             L.append(f"| {md_escape(LD.good_uk(g, sim.goods))} ({unit}) | {p:.2f} | {md_escape(LD.fmt_coins(p))} | "
                      f"{p/base*100:.0f}% | {_num((m.get('stock') or {}).get(g)):.0f} |")
-        _w(os.path.join(vault, "Ринки", file_name(m.get("uk"))), "\n".join(L) + "\n", vault=vault, used=used)
+        _w(os.path.join(vault, "Markets", file_name(m.get("uk"))), "\n".join(L) + "\n", vault=vault, used=used)
         n += 1
     return n
 
 
 def write_goods(sim, vault, hdr, used=None):
-    L = [hdr, "# Товари: світові ціни\n\nОдиниця вартості = 1 віз зерна ≈ 1 зм (оптові лоти, не роздріб).\n",
-         "| Товар | Одиниця | База | Мін | Середня | Макс | Де дешево | Де дорого |\n|---|---|---:|---:|---:|---:|---|---|"]
+    L = [hdr, "# Goods: World Prices\n\nValue unit = 1 grain cart ≈ 1 gp (wholesale lots, not retail).\n",
+         "| Good | Unit | Base | Min | Avg | Max | Cheapest | Most Expensive |\n|---|---|---:|---:|---:|---:|---|---|"]
     markets = [m for m in sim.markets.values() if isinstance(m, dict)]
     for g in sorted(sim.goods):
         rows = sorted((_num((m.get("price") or {}).get(g)), m.get("uk", "—")) for m in markets)
@@ -507,12 +507,12 @@ def write_goods(sim, vault, hdr, used=None):
         L.append(f"| {md_escape(LD.good_uk(g, sim.goods))} | {md_escape(good.get('unit', '—'))} | "
                  f"{md_escape(good.get('value', '—'))} | {rows[0][0]:.2f} | {avg:.2f} | {rows[-1][0]:.2f} | "
                  f"{md_escape(rows[0][1])} | {md_escape(rows[-1][1])} |")
-    _w(os.path.join(vault, "Товари.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    _w(os.path.join(vault, "Goods.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 
 def write_journal(sim, vault, hdr, used=None):
-    """Експорт журналу: лише коректні роки/місяці, обмежений обсяг, без чужих шляхів."""
+    """Export journal: valid years/months only, bounded size, no external paths."""
     import json
     default_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "save", "journal.jsonl")
     rows = [r for r in (sim.w.get("journal") or []) if isinstance(r, dict)][:MAX_JOURNAL_LINES]
@@ -520,7 +520,7 @@ def write_journal(sim, vault, hdr, used=None):
         path = getattr(sim, "journal_path", None)
         meta = sim.w.get("meta") or {}
         meta_path = meta.get("journal_file")
-        # Шлях із метаданих світу не є довіреним: приймаємо лише сусідній файл.
+        # Path from world metadata is untrusted: accept sibling file only.
         if not path and meta_path and _within(os.path.dirname(default_path), str(meta_path)):
             path = meta_path
         path = path or default_path
@@ -548,15 +548,15 @@ def write_journal(sim, vault, hdr, used=None):
             continue
         by_year[y].append(dict(r, y=y, m=m))
     era = md_escape((sim.w.get("meta") or {}).get("era", LD.ERA_SHORT))
-    journal_dir = os.path.join(vault, "Журнал")
+    journal_dir = os.path.join(vault, "Journal")
     written = 0
     for y in sorted(by_year):
         rs = by_year[y]
-        # y вже int, але перевірка контейнера лишається обов'язковою.
+        # y is already int, but container validation remains mandatory.
         target = os.path.join(journal_dir, f"{int(y)}.md")
         if not _within(journal_dir, target):
             continue
-        L = [hdr, f"# Журнал {y} {era}\n"]
+        L = [hdr, f"# Journal {y} {era}\n"]
         cur = None
         for r in rs:
             if r["m"] != cur:
@@ -570,19 +570,19 @@ def write_journal(sim, vault, hdr, used=None):
 
 def write_misc(sim, vault, hdr, used=None):
     w = sim.w
-    # війни
-    L = [hdr, "# Війни\n\n## Активні\n"]
-    L.append("\n".join("- " + wars_line(sim, wr) for wr in (w.get("wars") or []) if isinstance(wr, dict)) or "Мир.")
-    L.append("\n## Завершені\n")
+    # wars
+    L = [hdr, "# Wars\n\n## Active\n"]
+    L.append("\n".join("- " + wars_line(sim, wr) for wr in (w.get("wars") or []) if isinstance(wr, dict)) or "Peace.")
+    L.append("\n## Concluded\n")
     for h in (w.get("war_history") or [])[-60:][::-1]:
         if not isinstance(h, dict):
             continue
         L.append(f"- {md_escape(h.get('name'))} ({md_escape(h.get('start'))}–{md_escape(h.get('end') or '…')}): "
-                 f"{md_escape(sim.sname(h.get('attacker')))} проти {md_escape(sim.sname(h.get('defender')))}" +
+                 f"{md_escape(sim.sname(h.get('attacker')))} vs {md_escape(sim.sname(h.get('defender')))}" +
                  (f" — {md_escape(h.get('result'))}" if h.get("result") else ""))
-    _w(os.path.join(vault, "Війни.md"), "\n".join(L) + "\n", vault=vault, used=used)
-    # гільдії
-    L = [hdr, "# Гільдії та найманці\n\n## Гільдії\n\n| Гільдія | Тип | Місто | Багатство | Монополії |\n|---|---|---|---:|---|"]
+    _w(os.path.join(vault, "Wars.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    # guilds
+    L = [hdr, "# Guilds & Mercenaries\n\n## Guilds\n\n| Guild | Type | City | Wealth | Monopolies |\n|---|---|---|---:|---|"]
     for g in (w.get("guilds") or []):
         if not isinstance(g, dict):
             continue
@@ -590,54 +590,54 @@ def write_misc(sim, vault, hdr, used=None):
         L.append(f"| {md_escape(g.get('name'))} | {md_escape(g.get('kind'))} | "
                  f"{md_escape(sim.bname(g.get('burg')))} ({md_escape(sim.sname(g.get('state')))}) | "
                  f"{fmt_n(_num(g.get('wealth')))} | {goods} |")
-    L.append("\n## Найманці\n")
+    L.append("\n## Mercenaries\n")
     for m in (w.get("mercs") or []):
         if not isinstance(m, dict):
             continue
         emp = (md_escape(sim.sname(m.get("employer")))
-               if m.get("employer") and sim.tick_index() < _num(m.get("contract_end")) else "вільні")
+               if m.get("employer") and sim.tick_index() < _num(m.get("contract_end")) else "free")
         home = md_escape(sim.sname(m.get("home"))) if m.get("home") else "—"
-        L.append(f"- **{md_escape(m.get('name'))}** — {_num(m.get('size')):.0f} бійців ({md_escape(m.get('unit'))}); "
-                 f"база: {home}; зараз: {emp}")
-    L.append("\n## Ордени\n")
+        L.append(f"- **{md_escape(m.get('name'))}** — {_num(m.get('size')):.0f} troops ({md_escape(m.get('unit'))}); "
+                 f"base: {home}; current: {emp}")
+    L.append("\n## Orders\n")
     for o in (w.get("orders") or []):
         if not isinstance(o, dict):
             continue
-        owner = md_escape(sim.sname(o.get("state"))) if o.get("state") else "наддержавний"
-        L.append(f"- **{md_escape(o.get('name'))}** — {_num(o.get('strength')):.0f} ({md_escape(o.get('unit'))}), держава: {owner}")
-    _w(os.path.join(vault, "Гільдії та найманці.md"), "\n".join(L) + "\n", vault=vault, used=used)
-    # похід
+        owner = md_escape(sim.sname(o.get("state"))) if o.get("state") else "supranational"
+        L.append(f"- **{md_escape(o.get('name'))}** — {_num(o.get('strength')):.0f} ({md_escape(o.get('unit'))}), state: {owner}")
+    _w(os.path.join(vault, "Guilds & Mercenaries.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    # crusade
     cr = w.get("crusade") or {}
-    L = [hdr, f"# {md_escape(cr.get('name'))}\n\n**Фаза:** {md_escape(cr.get('phase'))} · "
-              f"готовність постачання {_num(cr.get('progress'))*100:.0f}% · "
-              f"результат: {md_escape(cr.get('result') or 'невідомий')}\n",
-         "**Спонсори:** " + ", ".join(md_escape(sim.sname(s)) for s in (cr.get("sponsors") or []) if s in sim.states) + "\n",
-         "Дивись [[Четвертий Похід на Кірос]] та [[Хронологія Епох і Походи на Кірос]]."]
-    L.append("\n## Журнал Походу\n")
+    L = [hdr, f"# {md_escape(cr.get('name'))}\n\n**Phase:** {md_escape(cr.get('phase'))} · "
+              f"supply readiness {_num(cr.get('progress'))*100:.0f}% · "
+              f"result: {md_escape(cr.get('result') or 'unknown')}\n",
+         "**Sponsors:** " + ", ".join(md_escape(sim.sname(s)) for s in (cr.get("sponsors") or []) if s in sim.states) + "\n",
+         "See [[Fourth Crusade to Kiros]] and [[Era Chronology]]."]
+    L.append("\n## Crusade Log\n")
     for r in [r for r in (w.get("journal") or []) if isinstance(r, dict) and r.get("kind") == "crusade"]:
         L.append(f"- *{month_name(r.get('m'))} {md_escape(r.get('y'))}* — {md_escape(r.get('text'))}")
-    _w(os.path.join(vault, "Похід на Кірос.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    _w(os.path.join(vault, "Crusade to Kiros.md"), "\n".join(L) + "\n", vault=vault, used=used)
     n = (3 + write_quests(sim, vault, hdr, used=used) +
          write_route_notes(sim, vault, hdr, used=used) +
          write_npc_notes(sim, vault, hdr, used=used) +
          write_gm_notes(sim, vault, hdr, used=used))
-    _w(os.path.join(vault, "Правила симуляції.md"), rules_text(sim, hdr), vault=vault, used=used)
+    _w(os.path.join(vault, "Simulation Rules.md"), rules_text(sim, hdr), vault=vault, used=used)
     return n + 1
 
 
 def write_quests(sim, vault, hdr, used=None):
-    # Експорт не змінює стан світу: прострочення обробляє ГМ через dnd_tools.
+    # Export does not mutate world state: expiry is handled by the GM via dnd_tools.
     board = sim.w.get("quests") or {}
     if not isinstance(board, dict):
         board = {}
-    L = [hdr, "# Квести та доручення\n\nАктивні справи й чутки, зібрані з подій, війн, епідемій і дефіцитів.\n"]
-    L.append("## Прийняті\n")
+    L = [hdr, "# Quests & Contracts\n\nActive contracts and rumors gathered from events, wars, epidemics, and shortages.\n"]
+    L.append("## Accepted\n")
     active = [q for q in (board.get("active") or []) if isinstance(q, dict)]
     L.append("\n".join(
-        f"- **{md_escape(q.get('title'))}** ({md_escape(q.get('patron', '—'))}, нагорода "
-        f"{md_escape(q.get('reward', '—'))}, термін до tick {md_escape(q.get('due_tick', '—'))}): "
-        f"{md_escape(q.get('text', ''))}" for q in active) or "- Немає активних доручень.")
-    L.append("\n## Дошка оголошень\n")
+        f"- **{md_escape(q.get('title'))}** ({md_escape(q.get('patron', '—'))}, reward "
+        f"{md_escape(q.get('reward', '—'))}, due tick {md_escape(q.get('due_tick', '—'))}): "
+        f"{md_escape(q.get('text', ''))}" for q in active) or "- No active contracts.")
+    L.append("\n## Quest Board\n")
     try:
         hooks = DT.generate_quest_hooks(sim, limit=12)
     except Exception:
@@ -646,23 +646,23 @@ def write_quests(sim, vault, hdr, used=None):
         if not isinstance(h, dict):
             continue
         L.append(f"- **[{md_escape(h.get('category'))}] {md_escape(h.get('title'))}** — "
-                 f"{md_escape(h.get('patron', '—'))}; нагорода {md_escape(h.get('reward', '—'))}. "
+                 f"{md_escape(h.get('patron', '—'))}; reward {md_escape(h.get('reward', '—'))}. "
                  f"{md_escape(h.get('text', ''))}")
-    L.append("\n## Завершені\n")
+    L.append("\n## Concluded\n")
     for q in [q for q in (board.get("completed") or []) if isinstance(q, dict)][-12:][::-1]:
         L.append(f"- {md_escape(q.get('title'))} — {md_escape(q.get('status'))}, "
-                 f"виплачено {_num(q.get('paid_zm')):.0f} зм")
-    _w(os.path.join(vault, "Квести.md"), "\n".join(L) + "\n", vault=vault, used=used)
+                 f"paid {_num(q.get('paid_zm')):.0f} gp")
+    _w(os.path.join(vault, "Quests.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 
 def write_route_notes(sim, vault, hdr, used=None):
     top = sorted(sim.burgs.values(), key=lambda b: -(_num(b.get("pop")) + _num(b.get("rural"))))[:8]
-    L = [hdr, "# Маршрути та небезпека\n\nОцінка шляхів між найбільшими містами для планування D&D-сесії.\n"]
+    L = [hdr, "# Routes & Hazards\n\nRoute assessments between major cities for D&D session prep.\n"]
     highways = [r for r in (sim.w.get("trade_routes") or []) if isinstance(r, dict)]
     if highways:
-        L.append("## Готові караванні магістралі\n")
-        L.append("| Маршрут | Ринків | Відстань | Море | Провідність |")
+        L.append("## Established Caravan Highways\n")
+        L.append("| Route | Markets | Distance | Sea | Capacity |")
         L.append("|---|---|---:|---|---:|")
         geo = getattr(sim, "geography", None) or {}
         mgeo = geo.get("market_geo") or {}
@@ -672,7 +672,7 @@ def write_route_notes(sim, vault, hdr, used=None):
             mids = r.get("markets") or []
             names = [sim.markets.get(m, {}).get("uk", str(m)) for m in mids]
             L.append(f"| {md_escape(r.get('name', '—'))} | {len(names)} | {_num(r.get('dist')):.0f} | "
-                     f"{'так' if r.get('sea') else 'ні'} | {_num(r.get('cap')):.1f} |")
+                     f"{'yes' if r.get('sea') else 'no'} | {_num(r.get('cap')):.1f} |")
             found = set()
             for mid in mids:
                 region = regions.get((mgeo.get(mid) or {}).get("region")) or {}
@@ -682,10 +682,10 @@ def write_route_notes(sim, vault, hdr, used=None):
                                   md_escape(", ".join(LD.good_uk(g, sim.goods) for g in sorted(found))))
         L.append("")
         if spec_lines:
-            L.append("### Спеціалізації вздовж магістралей\n")
+            L.append("### Specialties Along Highways\n")
             L.extend(spec_lines)
             L.append("")
-    L.append("| Звідки | Куди | Режим | Км | Днів | Вартість | Небезпека | Зустрічі |")
+    L.append("| From | To | Mode | Km | Days | Cost | Hazard | Encounters |")
     L.append("|---|---|---|---:|---:|---:|---|---|")
     for a in top:
         for b in top:
@@ -699,37 +699,37 @@ def write_route_notes(sim, vault, hdr, used=None):
                      f"{rt.get('total_km')} | {rt.get('total_days')} | {md_escape(rt.get('cost_coins'))} | "
                      f"{rt.get('danger_score')} ({md_escape(rt.get('danger_level'))}) | "
                      f"{len(rt.get('encounters') or [])} |")
-    _w(os.path.join(vault, "Маршрути та небезпека.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    _w(os.path.join(vault, "Routes & Hazards.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 
 def write_gm_notes(sim, vault, hdr, used=None):
-    """Експорт булавок і нотаток майстра гри; текст не інтерпретується як HTML."""
+    """Export GM pins and notes; text is not interpreted as HTML."""
     edits = (getattr(sim, "w", {}) or {}).get("gm_edits") or {}
     notes = [n for n in (edits.get("notes") or []) if isinstance(n, dict)]
-    L = [hdr, "# GM-нотатки\n\nБулавки, додані майстром гри поверх карти й ринків.\n"]
+    L = [hdr, "# GM Notes\n\nPins added by the GM over the map and markets.\n"]
     if not notes:
-        L.append("- Нотаток немає.")
+        L.append("- No notes.")
     for n in notes:
         links = []
         mid = n.get("market")
         bid = n.get("burg")
         pid = n.get("province")
         if mid in sim.markets:
-            links.append("ринок " + md_escape(sim.markets[mid].get("uk", str(mid))))
+            links.append("market " + md_escape(sim.markets[mid].get("uk", str(mid))))
         if bid in sim.burgs:
-            links.append("місто " + md_escape(sim.burgs[bid].get("uk", str(bid))))
+            links.append("city " + md_escape(sim.burgs[bid].get("uk", str(bid))))
         if pid in sim.provinces:
-            links.append("провінція " + md_escape(sim.provinces[pid].get("uk", str(pid))))
-        place = "; ".join(links) or f"координати {_num(n.get('x')):.0f}, {_num(n.get('y')):.0f}"
-        L.append(f"- **[{md_escape(n.get('color', 'brass'))}] {md_escape(n.get('title', 'Нотатка'))}** — {place}: "
+            links.append("province " + md_escape(sim.provinces[pid].get("uk", str(pid))))
+        place = "; ".join(links) or f"coords {_num(n.get('x')):.0f}, {_num(n.get('y')):.0f}"
+        L.append(f"- **[{md_escape(n.get('color', 'brass'))}] {md_escape(n.get('title', 'Note'))}** — {place}: "
                  f"{md_escape(n.get('text', ''))}")
-    _w(os.path.join(vault, "GM-нотатки.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    _w(os.path.join(vault, "GM Notes.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 
 def write_npc_notes(sim, vault, hdr, used=None):
-    L = [hdr, "# Персонажі та фракції\n\nГотові заготовки для швидкого запуску сцени.\n"]
+    L = [hdr, "# Characters & Factions\n\nReady-to-use NPCs and organizations for quick scene setup.\n"]
     for _ in range(6):
         try:
             npc = DT.generate_npc(sim)
@@ -739,14 +739,14 @@ def write_npc_notes(sim, vault, hdr, used=None):
             continue
         L.append(f"\n## {md_escape(npc.get('name'))} — {md_escape(npc.get('role'))}\n")
         traits = ", ".join(md_escape(t) for t in (npc.get("traits") or []))
-        L.append(f"- **Фракція:** {md_escape(npc.get('faction'))}\n- **Місце:** {md_escape(npc.get('location'))}\n"
-                 f"- **Риси:** {traits}\n- **Привід:** {md_escape(npc.get('hook'))}")
-    L.append("\n## Гільдії й держустанови\n")
+        L.append(f"- **Faction:** {md_escape(npc.get('faction'))}\n- **Location:** {md_escape(npc.get('location'))}\n"
+                 f"- **Traits:** {traits}\n- **Hook:** {md_escape(npc.get('hook'))}")
+    L.append("\n## Guilds & Institutions\n")
     for g in (sim.w.get("guilds") or []):
         if isinstance(g, dict):
             L.append(f"- {md_escape(g.get('name'))} ({md_escape(g.get('kind', '—'))}), "
-                     f"база: {md_escape(sim.bname(g.get('burg')))}")
-    _w(os.path.join(vault, "Персонажі та фракції.md"), "\n".join(L) + "\n", vault=vault, used=used)
+                     f"base: {md_escape(sim.bname(g.get('burg')))}")
+    _w(os.path.join(vault, "Characters & Factions.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 
@@ -756,23 +756,23 @@ def rules_text(sim, hdr):
     event_n = len(getattr(LD, "EVENT_TABLE", {}))
     recipes_n = sum(len(g.get("recipes", [])) for g in sim.goods.values())
     return f"""{hdr}
-# Правила симуляції економіки та подій
+# Economic & Event Simulation Rules
 
-Крок = 1 місяць. Світ: {len(sim.states)} держав, {len(sim.burgs)} міст, {len(sim.markets)} ринків, {goods_n} товарів, {recipes_n} варіантів рецептів.
+Step = 1 month. World: {len(sim.states)} states, {len(sim.burgs)} cities, {len(sim.markets)} markets, {goods_n} goods, {recipes_n} recipe variants.
 
-1. **Виробництво.** Сировина за біомом/родовищем плюс ремесло міст. Рецепти обираються щомісяця за поточними цінами; збиткові цехи зупиняються. Сезонність за широтою.
-2. **Торгівля.** Частина вантажу йде караванами готовими магістралями карти (`trade_routes`): між столицями й найбільшими ринками, з транзитом і митом на кожній ділянці. Попарна торгівля лишається як «остання миля» й послаблена на маршрутних ребрах. Торгівля обмежена капіталом ринку; один товар не можна перепродати двічі в тому ж місяці.
-3. **Споживання.** Їжа, побут, будівництво, розкіш. Попит помірно реагує на ціну; нестача впливає на смертність і стабільність.
-4. **Ціни.** `ціна = база × (цільовий запас / запас)^0.5`, межі 0.3×…6× бази; згладжування 35%/міс.
-5. **Держави.** Податки, утримання армії, закупівля спорядження. Борг викликає жорстку економію; позики гільдій реально переказуються в казну.
-6. **Політика.** Відносини (-100…100), війни, облоги, анексії з поступовою асиміляцією; технології обмежені й повільно повертаються до бази.
-7. **Події.** {event_n} типів; частота масштабується розміром світу, кількість на місяць обмежена. Деякі події мають варіанти рішень для ГМ.
-8. **D&D інструменти.** Роздрібні ціни залежать від ринку, податків, війни й Іржі; маршрути мають реальну надбавку за небезпеку; квести можна приймати й закривати.
-9. **Географія й спецтовари.** Біом, широтний пояс, порт/річка й провінція з .map визначають регіональні specialty. Їх виробляють конверсією частини базової сировини зі збереженням вартості; далі вони беруть участь у торгівлі, цінах і караванах на загальних підставах.
+1. **Production.** Raw extraction by biome/deposit plus city crafts. Recipes are chosen monthly by current prices; unprofitable workshops pause. Latitude-based seasonality.
+2. **Trade.** Cargo moves via caravans along map highways (`trade_routes`) between capitals and major markets, with transit and tariffs per leg. Pairwise trade remains as last-mile exchange and is attenuated on highway edges. Trade is capped by market capital; goods cannot be resold twice in the same month.
+3. **Consumption.** Food, utilities, construction, luxury. Demand responds moderately to price; shortages affect mortality and stability.
+4. **Prices.** `price = base * (target_stock / stock)^0.5`, clamped 0.3x..6x base; 35%/mo smoothing.
+5. **States.** Taxes, army upkeep, equipment procurement. High debt triggers austerity; guild loans transfer real gold to the treasury.
+6. **Politics.** Relations (-100..100), wars, sieges, annexations with gradual assimilation; tech is capped and slowly decays toward baseline.
+7. **Events.** {event_n} event types; rate scales with world size, capped per month. Select events offer GM choices.
+8. **D&D Tools.** Retail prices reflect market state, taxes, war, and Black Rust; routes carry real danger penalties; quests can be accepted and completed.
+9. **Geography & Specialties.** Biome, latitude belt, port/river, and province determine regional specialties, converted from base raw supply at conserved value.
 
-**Налаштування:** event_rate={md_escape(cfg.get('event_rate', 1))}, war_rate={md_escape(cfg.get('war_rate', 1))}, carry_cap={md_escape(cfg.get('carry_cap', 1.65))}, tech_cap={md_escape(cfg.get('tech_cap', 3.0))}.
-**Монети:** 1 од. = 1 зм = 100 см = 10 000 мм.
-**Керування:** `python -m feria_sim run --months 1 --report`, `fire`, `declare`, `peace`, `set`, `city`, `price`, `retail`, `route`, `quests`, `npc`, `undo`.
+**Config:** event_rate={md_escape(cfg.get('event_rate', 1))}, war_rate={md_escape(cfg.get('war_rate', 1))}, carry_cap={md_escape(cfg.get('carry_cap', 1.65))}, tech_cap={md_escape(cfg.get('tech_cap', 3.0))}.
+**Coins:** 1 u. = 1 gp = 100 sp = 10,000 cp.
+**CLI:** `python -m feria_sim run --months 1 --report`, `fire`, `declare`, `peace`, `set`, `city`, `price`, `retail`, `route`, `quests`, `npc`, `undo`.
 """
 
 
@@ -790,17 +790,17 @@ def write_session_prep(sim, vault, hdr, used=None):
         except (TypeError, ValueError):
             continue
     recent = recent[-25:][::-1]
-    L = [hdr, f"# Підготовка до наступної сесії ({md_escape(E.date_str(w))})\n",
-         "Швидке зведення для Майстра гри: останні події, готові квестові гачки та роздрібні D&D-ціни у найбільших містах.\n",
-         "## Події за останні 3 місяці\n"]
+    L = [hdr, f"# Next Session Prep ({md_escape(E.date_str(w))})\n",
+         "Quick GM summary: recent events, ready quest hooks, and retail D&D prices in major cities.\n",
+         "## Events Over the Last 3 Months\n"]
     if recent:
         for r in recent:
             L.append(f"- *{month_name(r.get('m'))} {md_escape(r.get('y'))}* "
                      f"(`{md_escape(r.get('kind'))}`) — {md_escape(r.get('text'))}")
     else:
-        L.append("- За останні місяці великих змін не зафіксовано.")
+        L.append("- No major changes recorded recently.")
 
-    L.append("\n## Квестові гачки та чутки для партії\n")
+    L.append("\n## Quest Hooks & Rumors for the Party\n")
     try:
         hooks = DT.generate_quest_hooks(sim, limit=10)
     except Exception:
@@ -809,16 +809,16 @@ def write_session_prep(sim, vault, hdr, used=None):
         if not isinstance(h, dict):
             continue
         L.append(f"- **[{md_escape(h.get('category'))}] {md_escape(h.get('title'))}** "
-                 f"(*{md_escape(h.get('patron'))}*, нагорода: **{md_escape(h.get('reward'))}**, "
+                 f"(*{md_escape(h.get('patron'))}*, reward: **{md_escape(h.get('reward'))}**, "
                  f"{md_escape(h.get('urgency'))}): {md_escape(h.get('text'))}")
 
-    L.append("\n## Роздрібні D&D-ціни у 6 найбільших містах\n")
+    L.append("\n## Retail D&D Prices in Top 6 Cities\n")
     top_cities = sorted(sim.burgs.values(), key=lambda b: -(_num(b.get("pop")) + _num(b.get("rural"))))[:6]
     if top_cities:
         pick_ids = ["inn_modest", "rations", "longsword", "chain_mail", "warhorse", "healing_potion"]
         names = {it.get("id"): it.get("name", "—") for it in DT.RETAIL_CATALOG}
         cols = [md_escape(names.get(pid, pid)) for pid in pick_ids]
-        L.append("| Місто (Держава) | " + " | ".join(cols) + " |")
+        L.append("| City (State) | " + " | ".join(cols) + " |")
         L.append("|---|" + "|".join("---:" for _ in cols) + "|")
         for b in top_cities:
             try:
@@ -829,12 +829,12 @@ def write_session_prep(sim, vault, hdr, used=None):
             L.append(f"| {md_escape(b.get('uk'))} ({md_escape(sim.sname(b.get('state')))}) | " +
                      " | ".join(md_escape(by_id.get(pid, "—")) for pid in pick_ids) + " |")
 
-    _w(os.path.join(vault, "Наступна сесія.md"), "\n".join(L) + "\n", vault=vault, used=used)
+    _w(os.path.join(vault, "Next Session.md"), "\n".join(L) + "\n", vault=vault, used=used)
     return 1
 
 
 # ---------------------------------------------------------------------------
-# Двостороння синхронізація Obsidian → overrides.json та стан світу
+# Two-way sync Obsidian -> overrides.json and world state
 # ---------------------------------------------------------------------------
 def _parse_frontmatter(text):
     m = re.match(r'^---\s*\n(.*?)\n---\s*\n', text, re.DOTALL)
@@ -856,13 +856,15 @@ def _parse_frontmatter(text):
 
 
 def sync_from_obsidian(sim, vault=None, overrides_path=None):
-    """Імпортує ручні правки з `Держави/*.md` у `sim.states` та `overrides.json`."""
+    """Import manual edits from `States/*.md` (or legacy `Держави/*.md`) into `sim.states` and `overrides.json`."""
     if not vault:
         if sim.w.get("meta", {}).get("is_feria", True):
             vault = DEFAULT_VAULT
         else:
-            vault = os.path.join(DEFAULT_VAULT, safe(sim.w.get("meta", {}).get("world_name", "Світ")))
-    states_dir = os.path.join(vault, "Держави")
+            vault = os.path.join(DEFAULT_VAULT, safe(sim.w.get("meta", {}).get("world_name", "World")))
+    states_dir = os.path.join(vault, "States")
+    if not os.path.isdir(states_dir):
+        states_dir = os.path.join(vault, "Держави")
     if not os.path.isdir(states_dir):
         return dict(ok=True, updated_states=[], count=0, vault=vault)
 
@@ -916,7 +918,7 @@ def sync_from_obsidian(sim, vault=None, overrides_path=None):
 
         st = sim.states[sid]
         changes = {}
-        new_uk = fm.get("назва_укр", "").strip()
+        new_uk = (fm.get("name_uk") or fm.get("назва_укр") or "").strip()
         if not new_uk:
             hm = re.search(r'(?m)^#\s+(.+)$', txt)
             if hm:
@@ -925,17 +927,17 @@ def sync_from_obsidian(sim, vault=None, overrides_path=None):
             st["uk"] = new_uk
             changes["uk"] = new_uk
 
-        new_ruler = fm.get("правитель", "").strip()
+        new_ruler = (fm.get("ruler") or fm.get("правитель") or "").strip()
         if new_ruler and new_ruler != "—" and new_ruler != (st.get("ruler") or {}).get("name"):
             st.setdefault("ruler", {})["name"] = new_ruler
             changes["ruler"] = new_ruler
 
-        new_coins = fm.get("валюта", "").strip()
+        new_coins = (fm.get("coins") or fm.get("валюта") or "").strip()
         if new_coins and new_coins != "—" and new_coins != st.get("coins"):
             st["coins"] = new_coins
             changes["coins"] = new_coins
 
-        new_gov = fm.get("устрій", "").strip()
+        new_gov = (fm.get("gov") or fm.get("устрій") or "").strip()
         if new_gov and new_gov != "—" and new_gov != st.get("gov_text"):
             st["gov_text"] = new_gov
             changes["gov"] = new_gov
@@ -961,13 +963,13 @@ def sync_from_obsidian(sim, vault=None, overrides_path=None):
         finally:
             if os.path.exists(tmp):
                 os.remove(tmp)
-        sim.log("gm", f"Імпортовано правки з Obsidian ({len(updated)} держав → overrides.json).", sev=2)
+        sim.log("gm", f"Imported edits from Obsidian ({len(updated)} states -> overrides.json).", sev=2)
 
     return dict(ok=True, updated_states=updated, count=len(updated), vault=vault, overrides_path=overrides_path)
 
 
 # ---------------------------------------------------------------------------
-# Експорт готових JSON-пакетів для Foundry VTT (D&D 5e / Item Piles)
+# Export ready JSON packs for Foundry VTT (D&D 5e / Item Piles)
 # ---------------------------------------------------------------------------
 def _write_json_atomic(path, obj):
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
@@ -982,10 +984,10 @@ def _write_json_atomic(path, obj):
 
 
 def export_foundry_vtt(sim, out_dir=None, burg_id=None):
-    """Генерує JSON-пакети акторів NPC, крамниць Item Piles та журналів для Foundry VTT."""
+    """Generate JSON packs of NPC actors, Item Piles shops, and journals for Foundry VTT."""
     target_dir = os.path.abspath(out_dir or DEFAULT_FOUNDRY_DIR)
 
-    # 1) Актори NPC (створені ГМ + намісники провідних провінцій)
+    # 1) NPC actors (GM-created + governors of major provinces)
     actors = []
     for n in (sim.w.get("npcs") or ()):
         if not isinstance(n, dict):
@@ -996,11 +998,11 @@ def export_foundry_vtt(sim, out_dir=None, burg_id=None):
             system=dict(
                 details=dict(
                     type=dict(value="humanoid"),
-                    biography=dict(value=f"<p><b>Роль:</b> {n.get('role','')}</p>"
-                                       f"<p><b>Фракція:</b> {n.get('faction','')}</p>"
-                                       f"<p><b>Локація:</b> {n.get('location','')}</p>"
-                                       f"<p><b>Риси:</b> {', '.join(n.get('traits', []))}</p>"
-                                       f"<p><b>Привід:</b> {n.get('hook','')}</p>"),
+                    biography=dict(value=f"<p><b>Role:</b> {n.get('role','')}</p>"
+                                       f"<p><b>Faction:</b> {n.get('faction','')}</p>"
+                                       f"<p><b>Location:</b> {n.get('location','')}</p>"
+                                       f"<p><b>Traits:</b> {', '.join(n.get('traits', []))}</p>"
+                                       f"<p><b>Hook:</b> {n.get('hook','')}</p>"),
                 ),
             ),
             flags={"feria-sim": dict(source="npc_generator", role=n.get("role"))},
@@ -1015,15 +1017,15 @@ def export_foundry_vtt(sim, out_dir=None, burg_id=None):
             system=dict(
                 details=dict(
                     type=dict(value="humanoid"),
-                    biography=dict(value=f"<p>Намісник провінції <b>{pr.get('uk')}</b> ({sim.sname(pr.get('state'))}).</p>"
-                                       f"<p>Лояльність короні: {gov.get('loyalty', 70):.0f}%</p>"
-                                       f"<p>Герб: {pr.get('blazon', '')}</p>"),
+                    biography=dict(value=f"<p>Governor of province <b>{pr.get('uk')}</b> ({sim.sname(pr.get('state'))}).</p>"
+                                       f"<p>Crown loyalty: {gov.get('loyalty', 70):.0f}%</p>"
+                                       f"<p>Blazon: {pr.get('blazon', '')}</p>"),
                 ),
             ),
             flags={"feria-sim": dict(source="governor", province_id=pid, state_id=pr.get("state"))},
         ))
 
-    # 2) Крамниці (Item Piles / торгові таблиці міст)
+    # 2) Shops (Item Piles / city trade tables)
     city_ids = []
     if burg_id is not None:
         try:
@@ -1045,42 +1047,42 @@ def export_foundry_vtt(sim, out_dir=None, burg_id=None):
             gp = round(it["mm"] / 10000.0, 2)
             fv_items.append(dict(
                 name=it["name"],
-                type="loot" if it["cat"] == "Чорний ринок" else "equipment",
+                type="loot" if it["cat"] in ("Black Market", "Чорний ринок") else "equipment",
                 system=dict(
                     quantity=it["available"],
                     price=dict(value=gp, denomination="gp"),
-                    description=dict(value=f"Категорія: {it['cat']} | Статус: {it['status']} ({it['pct']}% бази)"),
+                    description=dict(value=f"Category: {it['cat']} | Status: {it['status']} ({it['pct']}% base)"),
                 ),
                 flags={"feria-sim": dict(id=it["id"], coins=it["coins"], mm=it["mm"], status=it["status"])},
             ))
         shops.append(dict(
             burg_id=cid,
-            name=f"Крамниця: {rt['burg_uk']}",
+            name=f"Shop: {rt['burg_uk']}",
             state_uk=rt["state_uk"],
             coins_name=rt["coins_name"],
             modifiers=rt["modifiers"],
             items=fv_items,
         ))
 
-    # 3) Журнали світу (Держави, Війни, Пакти, Партія)
+    # 3) World journals (States, Wars, Pacts, Party)
     journals = []
     pacts_lines = []
     for p in sim.w.get("pacts") or ():
         if isinstance(p, dict):
             pacts_lines.append(f"<li><b>{p.get('kind')}</b>: {sim.sname(p.get('a'))} ↔ {sim.sname(p.get('b'))}</li>")
     journals.append(dict(
-        name=f"Ферія — Огляд світу ({E.date_str(sim.w)})",
+        name=f"Feria — World Overview ({E.date_str(sim.w)})",
         pages=[dict(
-            name="Зведення та дипломатія",
+            name="Summary & Diplomacy",
             type="text",
-            text=dict(format=1, content=f"<pre>{status_text(sim)}</pre><h3>Дипломатичні пакти</h3><ul>{''.join(pacts_lines) or '<li>Немає</li>'}</ul>"),
+            text=dict(format=1, content=f"<pre>{status_text(sim)}</pre><h3>Diplomatic Pacts</h3><ul>{''.join(pacts_lines) or '<li>None</li>'}</ul>"),
         )],
     ))
     for sid, st in sorted(sim.states.items(), key=lambda kv: -_num(kv[1].get("gdp")))[:20]:
         journals.append(dict(
             name=st["uk"],
             pages=[dict(
-                name="Паспорт держави",
+                name="State Passport",
                 type="text",
                 text=dict(format=1, content=f"<pre>{state_text(sim, sid)}</pre>"),
             )],
@@ -1107,7 +1109,7 @@ def export_foundry_vtt(sim, out_dir=None, burg_id=None):
 
 
 # ---------------------------------------------------------------------------
-# Імпорт тексту та автоматичне підтягування даних зі сховища Obsidian (.md)
+# Import text and auto-extract data from Obsidian vault (.md)
 # ---------------------------------------------------------------------------
 _STATE_HINT_WORDS = (
     "імперія", "королівство", "князівство", "герцогство", "республіка",
@@ -1123,7 +1125,7 @@ _STATE_PREFIX_RE = re.compile(
 
 
 def _strip_obsidian_markup(s):
-    """Очищує Markdown та вікі-посилання `[[Ціль|Текст]]` до звичайного тексту."""
+    """Strip Markdown formatting and wiki-links `[[Target|Text]]` to plain text."""
     t = str(s or "")
     t = re.sub(r"\[\[[^\]|]+\|([^\]]+)\]\]", r"\1", t)
     t = re.sub(r"\[\[([^\]]+)\]\]", r"\1", t)
@@ -1133,7 +1135,7 @@ def _strip_obsidian_markup(s):
 
 
 def _strip_parens_eng(s):
-    """Розділяє українську назву та англійський/альтернативний запис у дужках."""
+    """Split localized name and parenthesized English/alternate label."""
     clean = _strip_obsidian_markup(s)
     eng = ""
     m = re.match(r"^(.*?)\s*\(([^()]+)\)\s*$", clean)
@@ -1147,7 +1149,7 @@ def _strip_parens_eng(s):
 
 
 def _parse_pop_k(s):
-    """Перетворює текстове населення ('~1,665,000', '2.5 млн', '40 тис.') у тисячі осіб."""
+    """Convert population text ('~1,665,000', '2.5M', '40k') into thousands."""
     txt = _strip_obsidian_markup(s).lower()
     if not txt:
         return None
@@ -1173,7 +1175,7 @@ def _parse_pop_k(s):
 
 
 def _parse_xy_coords(text):
-    """Шукає координати карти у форматах 'x: 1760.53, y: 343.69' або 'X=840 Y=495'."""
+    """Find map coordinates in formats like 'x: 1760.53, y: 343.69' or 'X=840 Y=495'."""
     s = str(text or "")
     m = re.search(r"\bx\s*[:=]\s*([-+]?\d+(?:\.\d+)?)\s*[,;\s/|]+\s*y\s*[:=]\s*([-+]?\d+(?:\.\d+)?)", s, re.IGNORECASE)
     if m:
@@ -1185,7 +1187,7 @@ def _parse_xy_coords(text):
 
 
 def _split_list_items(val):
-    """Розбиває перелік назв міст/провінцій, прибираючи 'тощо' та дужки."""
+    """Split a list of city/province names, stripping trailing 'etc.' and parens."""
     raw = _strip_obsidian_markup(val)
     if not raw or raw in ("—", "-"):
         return []
@@ -1220,7 +1222,7 @@ _SCRATCHPAD_NOISE_RE = re.compile(
 
 
 def _is_scratchpad_noise_line(line):
-    """Відсіює чорнові ігрові підрахунки худоби, ремісників, сторожі й таймерів будівництва."""
+    """Filter out noisy draft counts of livestock, laborers, guards, and build timers."""
     s = _strip_obsidian_markup(line).strip()
     if not s:
         return False
@@ -1228,7 +1230,7 @@ def _is_scratchpad_noise_line(line):
 
 
 def _infer_context_from_path(filename):
-    """Витягує державу, місто та континент із ієрархії папок сховища Obsidian."""
+    """Extract state, city, and continent from Obsidian vault folder hierarchy."""
     norm = str(filename or "note.md").replace("\\", "/").strip("/")
     parts = [p for p in norm.split("/") if p]
     base = parts[-1] if parts else "note.md"
@@ -1262,7 +1264,7 @@ def _infer_context_from_path(filename):
 
 
 def _extract_markdown_kv(text):
-    """Витягує ключі з YAML frontmatter і рядків вигляду 'Ключ: Значення' або 'Ключ - Значення'."""
+    """Extract keys from YAML frontmatter and 'Key: Value' or 'Key - Value' lines."""
     kv = dict(_parse_frontmatter(text))
     for line in str(text or "").splitlines():
         s = line.strip()
@@ -1286,7 +1288,7 @@ def _extract_markdown_kv(text):
 
 
 def _parse_markdown_tables(text):
-    """Парсить усі Markdown-таблиці в список `(headers_lower, rows_of_dicts)`."""
+    """Parse all Markdown tables into a list of `(headers_lower, rows_of_dicts)`."""
     tables = []
     lines = str(text or "").splitlines()
     i = 0
@@ -1309,7 +1311,7 @@ def _parse_markdown_tables(text):
 
 
 def _detect_goods_in_text(text):
-    """Знаходить згадки відомих товарів із довідника в тексті нотатки."""
+    """Find mentions of known goods from the catalog in note text."""
     low = _strip_obsidian_markup(text).lower()
     raw_names, craft_names = [], []
     raw_cat_ids = {"Сировина", "Їжа та напої", "Екзотика й скарби", "Стратегічна сировина", "Спецресурси"}
@@ -1329,7 +1331,7 @@ def _detect_goods_in_text(text):
 
 
 def _extract_obsidian_npcs(text, default_state=""):
-    """Витягує NPC як із карток 'Ім'я:/Раса:/Клас:', так і зі списків секцій NPC."""
+    """Extract NPCs from both 'Name:/Race:/Class:' cards and NPC section lists."""
     npcs = []
     seen = set()
 
@@ -1396,7 +1398,7 @@ def _extract_obsidian_npcs(text, default_state=""):
 
 
 def _extract_obsidian_quests(text, default_loc="", default_state=""):
-    """Витягує квестові зачіпки із розділів 'Зачіпки для Гравців' / 'Квести'."""
+    """Extract quest hooks from 'Adventure Hooks' / 'Quests' sections."""
     quests = []
     seen = set()
     pattern = r"(?im)^##+\s*[^\n]*(?:Зачіпки|Adventure Hooks|Квести|Завдання)[^\n]*\n(.*?)(?=^##\s|\Z)"
@@ -1425,7 +1427,7 @@ def _extract_obsidian_quests(text, default_loc="", default_state=""):
 
 
 def _extract_obsidian_markers(text, default_x=None, default_y=None, context_name=""):
-    """Виявляє знакові локації (вежі, цитаделі, крипти, руїни тощо) для маркерів карти."""
+    """Detect notable locations (towers, citadels, crypts, ruins, etc.) for map markers."""
     rules = [
         (r"(?:Онікс\w*|Магічн\w*)\s+(?:Веж\w*|Башт\w*)|Філіал\s+Башти", "tower"),
         (r"Цитадел\w*[^.\n]{0,40}|Фортец\w+\s+[А-ЯІЇЄҐ][^.\n]{2,30}", "fort"),
@@ -1458,7 +1460,7 @@ def _extract_obsidian_markers(text, default_x=None, default_y=None, context_name
 
 
 def _extract_lore_text(text, max_chars=700):
-    """Вибирає описовий лор із секцій або змістовних абзаців, ігноруючи чорнові підрахунки."""
+    """Select descriptive lore from sections or meaningful paragraphs, ignoring draft counts."""
     gm_sec = re.search(r"(?im)^##\s*Нотатки Майстра\s*\n(.*?)(?=^##\s|\Z)", str(text or ""), re.DOTALL)
     if gm_sec and gm_sec.group(1).strip():
         return _strip_obsidian_markup(gm_sec.group(1))[:max_chars]
@@ -1498,7 +1500,7 @@ _NAME_STOP_WORDS = {
 
 
 def _extract_titled_npcs(text, default_state="", source="note.md"):
-    """Витягує іменованих персонажів із рядків 'Титул - Ім'я' та з тексту з титулами."""
+    """Extract named characters from 'Title - Name' lines and titled prose."""
     npcs = []
     seen = set()
 
@@ -1552,7 +1554,7 @@ def _extract_titled_npcs(text, default_state="", source="note.md"):
 
 
 def _parse_aristocrat_tables(tables, state_uk, source="note.md"):
-    """Витягує правителя, міста/регіони та NPC із таблиць 'Аристократи.md'."""
+    """Extract ruler, cities/regions, and NPCs from noble tables."""
     npcs, burgs, provs = [], [], []
     ruler_found = ""
     for headers, rows in tables:
@@ -1596,7 +1598,7 @@ def _parse_aristocrat_tables(tables, state_uk, source="note.md"):
 
 
 def _extract_prose_entities(raw, default_state="", existing_states=None, existing_burgs=None, source="note.md"):
-    """Витягує явні згадки держав і міст із неструктурованого тексту за тригерними словами."""
+    """Extract explicit state and city mentions from unstructured text via trigger words."""
     st_out, bg_out = [], []
     seen_s = {s.lower() for s in (existing_states or ())}
     seen_b = {b.lower() for b in (existing_burgs or ())}
@@ -1636,7 +1638,7 @@ def _extract_prose_entities(raw, default_state="", existing_states=None, existin
 
 
 def parse_obsidian_markdown(text, filename="note.md", sim=None):
-    """Парсить довільну (навіть неструктуровану) нотатку Obsidian (.md) у структурований пакет даних."""
+    """Parse any (even unstructured) Obsidian note (.md) into a structured data bundle."""
     raw = str(text or "").replace("\r\n", "\n")
     out = dict(
         world_meta={}, states=[], burgs=[], provinces=[],
@@ -1994,7 +1996,7 @@ def parse_obsidian_markdown(text, filename="note.md", sim=None):
 
 
 def _merge_parsed_obsidian(docs):
-    """Об'єднує результати парсингу кількох нотаток Obsidian без дублікатів."""
+    """Merge parsed results from multiple Obsidian notes without duplicates."""
     merged = dict(
         world_meta={}, states=[], burgs=[], provinces=[],
         markers=[], goods=[], npcs=[], quests=[], summary={},
@@ -2074,12 +2076,12 @@ def _merge_parsed_obsidian(docs):
 
 
 def scan_obsidian_vault(vault_path=None, sim=None, max_files=150):
-    """Сканує сховище Obsidian (.md файли) і збирає структуровану інформацію світу."""
+    """Scan an Obsidian vault (.md files) and gather structured world data."""
     vault = str(vault_path or "").strip()
     if not vault:
         vault = DEFAULT_USER_VAULT if os.path.isdir(DEFAULT_USER_VAULT) else DEFAULT_VAULT
     if not os.path.isdir(vault):
-        raise ValueError(f"Папку сховища Obsidian не знайдено: {vault}")
+        raise ValueError(f"Obsidian vault folder not found: {vault}")
 
     docs = []
     scanned = 0
@@ -2114,7 +2116,7 @@ def scan_obsidian_vault(vault_path=None, sim=None, max_files=150):
 
 
 def _match_existing_state_id(sim, state_name):
-    """Шукає існуючу державу за повною назвою або коренем без форми правління."""
+    """Find an existing state by full name or root without government prefix."""
     q = str(state_name or "").strip().lower()
     if not q:
         return None
@@ -2130,11 +2132,11 @@ def _match_existing_state_id(sim, state_name):
 
 
 def apply_obsidian_import(sim, parsed, geo_path=None, overrides_path=None, include=None):
-    """Застосовує витягнуті з Obsidian дані у живий світ і журнал симуляції."""
+    """Apply extracted Obsidian data into the live world and simulation journal."""
     from . import map_builder as MB
 
     if not isinstance(parsed, dict):
-        raise ValueError("Очікується словник розпарсених даних Obsidian")
+        raise ValueError("Expected parsed Obsidian data dict")
     inc = set(include) if isinstance(include, (list, tuple, set)) else {
         "meta", "goods", "states", "burgs", "provinces", "markers", "npcs", "quests"
     }
@@ -2154,7 +2156,7 @@ def apply_obsidian_import(sim, parsed, geo_path=None, overrides_path=None, inclu
     if "goods" in inc and parsed.get("goods"):
         payload["goods"] = list(parsed["goods"])
 
-    # Нечітке зіставлення назв держав із наявними у sim.states
+    # Fuzzy-match state names against existing sim.states
     alias_to_real = {}
     states_payload = []
     if "states" in inc:
@@ -2189,7 +2191,7 @@ def apply_obsidian_import(sim, parsed, geo_path=None, overrides_path=None, inclu
                     bc["state"] = alias_to_real[st_ref.lower()]
             b_low = str(bc.get("uk") or bc.get("name") or "").strip().lower()
             if ("x" not in bc or "y" not in bc) and b_low not in existing_burgs_low:
-                # Лише для нових міст без координат розставляємо точки навколо столиці держави
+                # Place points around the state capital only for new cities lacking coordinates
                 sid_hint = bc.get("state") if isinstance(bc.get("state"), int) else _match_existing_state_id(sim, st_ref)
                 cap_b = sim.burgs.get(sim.states.get(sid_hint, {}).get("capital")) if sid_hint in sim.states else None
                 cx = float(cap_b["x"]) if cap_b else mw * 0.5
@@ -2227,7 +2229,7 @@ def apply_obsidian_import(sim, parsed, geo_path=None, overrides_path=None, inclu
             return res_imp
         counts.update(res_imp.get("counts") or {})
 
-    # Дозаписуємо культуру, релігію, правителя та лор у державах/містах
+    # Backfill culture, religion, ruler, and lore on states/cities
     for s in states_payload:
         sid = s.get("id") or _match_existing_state_id(sim, s.get("uk") or s.get("name"))
         if sid in sim.states:
@@ -2287,9 +2289,9 @@ def apply_obsidian_import(sim, parsed, geo_path=None, overrides_path=None, inclu
                 counts["quests"] += 1
 
     total = sum(counts.values())
-    sim.log("gm", f"Імпортовано дані з нотаток Obsidian (елементів: {total}).", sev=2)
+    sim.log("gm", f"Imported data from Obsidian notes (items: {total}).", sev=2)
     return dict(
         ok=True,
         counts=dict(counts),
-        message=f"Імпортовано з Obsidian: {total} елементів.",
+        message=f"Imported from Obsidian: {total} items.",
     )

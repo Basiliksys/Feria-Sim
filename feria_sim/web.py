@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Локальний веб-сервер та JSON API для відслідковування й керування симуляцією Ферії."""
+"""Local web server and JSON API for monitoring and controlling the Feria simulation."""
 import base64
 import gzip
 import json
@@ -34,64 +34,64 @@ from . import map_builder as MB
 UI_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
 LEGACY_MAP = os.path.join(os.path.expanduser("~"), "Downloads", "Feria 2026-09-21-12-26.map")
 
-# Поля, які можна правити з панелі/CLI. Дозволені лише числа й правдиві/хибні значення.
-# Дotted-ключі (per_capita.*) зберігаються у вкладених словниках config.
+# Fields editable from the panel/CLI. Only numbers and booleans are allowed.
+# Dotted keys (per_capita.*) are stored in nested config dicts.
 CONFIG_FIELDS = [
-    ("craft_scale", "Масштаб ремесла", 0.1, 5.0, 0.05),
-    ("transport_rate", "Інтенсивність торгівлі", 0.0, 0.1, 0.001),
-    ("birth", "Народжуваність", 0.0, 0.02, 0.0001),
-    ("death", "Смертність", 0.0, 0.02, 0.0001),
-    ("poll_k", "Подушний коефіцієнт", 0.0, 5.0, 0.05),
-    ("mil_k", "Військовий попит", 0.0, 5.0, 0.05),
-    ("mil_goods_per_head", "Військові товари на воїна", 0.0, 0.02, 0.0001),
-    ("admin_share", "Частка адміністрації", 0.0, 1.0, 0.01),
-    ("event_rate", "Частота подій", 0.0, 5.0, 0.05),
-    ("war_rate", "Частота воєн", 0.0, 5.0, 0.05),
-    ("price_elasticity", "Еластичність цін", 0.0, 1.0, 0.01),
-    ("carry_cap", "Межа переносу запасів", 1.0, 4.0, 0.05),
-    ("tech_cap", "Межа технологій", 1.0, 10.0, 0.1),
-    ("tech_decay", "Занепад технологій", 0.0, 0.05, 0.001),
-    ("max_events_per_month", "Макс. подій на місяць", 1, 12, 1),
-    ("neighbor_drift", "Дрейф до сусідів", -0.2, 0.2, 0.01),
-    ("army_recovery_rate", "Відновлення армії", 0.0, 0.3, 0.005),
-    ("trade_budget_factor", "Бюджет торгівлі", 0.0, 10.0, 0.1),
-    ("caravan_share", "Частка караванної торгівлі", 0.0, 1.0, 0.01),
-    ("caravan_max_active", "Макс. активних караванів", 0, 256, 1),
-    ("caravan_hub_count", "Кількість торгових хабів", 2, 12, 1),
-    ("specialty_rate", "Частота регіональних товарів", 0.0, 2.0, 0.1),
-    ("guild_invest_rate", "Інвестиції гільдій", 0.0, 0.3, 0.005),
-    ("per_capita.food", "Душова норма: їжа", 1.0, 40.0, 0.5),
-    ("per_capita.utilities", "Душова норма: комунальне", 0.0, 20.0, 0.25),
-    ("per_capita.construction", "Душова норма: будівництво", 0.0, 10.0, 0.1),
-    ("per_capita.luxury", "Душова норма: розкіш", 0.0, 10.0, 0.1),
+    ("craft_scale", "Craft scale", 0.1, 5.0, 0.05),
+    ("transport_rate", "Trade intensity", 0.0, 0.1, 0.001),
+    ("birth", "Birth rate", 0.0, 0.02, 0.0001),
+    ("death", "Death rate", 0.0, 0.02, 0.0001),
+    ("poll_k", "Poll tax factor", 0.0, 5.0, 0.05),
+    ("mil_k", "Military demand", 0.0, 5.0, 0.05),
+    ("mil_goods_per_head", "Military goods per soldier", 0.0, 0.02, 0.0001),
+    ("admin_share", "Administration share", 0.0, 1.0, 0.01),
+    ("event_rate", "Event frequency", 0.0, 5.0, 0.05),
+    ("war_rate", "War frequency", 0.0, 5.0, 0.05),
+    ("price_elasticity", "Price elasticity", 0.0, 1.0, 0.01),
+    ("carry_cap", "Inventory carry cap", 1.0, 4.0, 0.05),
+    ("tech_cap", "Technology cap", 1.0, 10.0, 0.1),
+    ("tech_decay", "Technology decay", 0.0, 0.05, 0.001),
+    ("max_events_per_month", "Max events per month", 1, 12, 1),
+    ("neighbor_drift", "Neighbor drift", -0.2, 0.2, 0.01),
+    ("army_recovery_rate", "Army recovery", 0.0, 0.3, 0.005),
+    ("trade_budget_factor", "Trade budget", 0.0, 10.0, 0.1),
+    ("caravan_share", "Caravan trade share", 0.0, 1.0, 0.01),
+    ("caravan_max_active", "Max active caravans", 0, 256, 1),
+    ("caravan_hub_count", "Trade hub count", 2, 12, 1),
+    ("specialty_rate", "Regional goods rate", 0.0, 2.0, 0.1),
+    ("guild_invest_rate", "Guild investments", 0.0, 0.3, 0.005),
+    ("per_capita.food", "Per capita: food", 1.0, 40.0, 0.5),
+    ("per_capita.utilities", "Per capita: utilities", 0.0, 20.0, 0.25),
+    ("per_capita.construction", "Per capita: construction", 0.0, 10.0, 0.1),
+    ("per_capita.luxury", "Per capita: luxury", 0.0, 10.0, 0.1),
 ]
 CONFIG_BOOL_FIELDS = [
-    ("event_scale_by_size", "Масштаб подій за розміром"),
-    ("demand_elasticity_enabled", "Еластичний попит"),
-    ("dynamic_recipes", "Динамічні рецепти"),
-    ("capital_constraint", "Обмеження капіталу"),
-    ("caravan_enabled", "Каравани за маршрутами"),
-    ("geography_enabled", "Шар географії на карті"),
-    ("special_goods_enabled", "Спецтовари (для нових світів)"),
-    ("auto_infra_enabled", "Автономна інфраструктура (дороги/споруди)"),
-    ("migration_enabled", "Міграція біженців від війн і голоду"),
-    ("smuggling_enabled", "Тіньова економіка й контрабанда"),
+    ("event_scale_by_size", "Scale events by size"),
+    ("demand_elasticity_enabled", "Elastic demand"),
+    ("dynamic_recipes", "Dynamic recipes"),
+    ("capital_constraint", "Capital constraint"),
+    ("caravan_enabled", "Route caravans"),
+    ("geography_enabled", "Geography map layer"),
+    ("special_goods_enabled", "Special goods (for new worlds)"),
+    ("auto_infra_enabled", "Autonomous infrastructure (roads/buildings)"),
+    ("migration_enabled", "Refugee migration from wars and famine"),
+    ("smuggling_enabled", "Shadow economy and smuggling"),
 ]
 CONFIG_NUMERIC = {k for k, _, _, _, _ in CONFIG_FIELDS}
 CONFIG_BOOLS = {k for k, _ in CONFIG_BOOL_FIELDS}
 CONFIG_WHITELIST = CONFIG_NUMERIC | CONFIG_BOOLS
 
-# Обмеження для локального HTTP-сервера й імпорту карт.
+# Limits for the local HTTP server and map imports.
 MAX_BODY_BYTES = 24 * 1024 * 1024
 MAX_UPLOAD_BYTES = 16 * 1024 * 1024
 MAX_MAP_TEXT_BYTES = 64 * 1024 * 1024
 MAX_TEXT_FIELD = 2000
-SAFE_SLOT_ID = re.compile(r"^[0-9A-Za-zА-Яа-яІіЇїЄєҐґ_-]{1,120}$")
-SAFE_MAP_NAME = re.compile(r"^[0-9A-Za-zА-Яа-яІіЇїЄєҐґ ._()\-]+$")
+SAFE_SLOT_ID = re.compile(r"^[0-9A-Za-z\u0400-\u04ff_-]{1,120}$")
+SAFE_MAP_NAME = re.compile(r"^[0-9A-Za-z\u0400-\u04ff ._()\-]+$")
 
 
 def _finite(value):
-    """Повертає скінченне float або None."""
+    """Return a finite float or None."""
     if isinstance(value, bool):
         return None
     try:
@@ -102,7 +102,7 @@ def _finite(value):
 
 
 def _host_key(host):
-    """Нормалізоване ім'я хоста без квадратних дужок IPv6."""
+    """Normalized hostname without IPv6 square brackets."""
     value = str(host or "").strip().lower()
     if value.startswith("[") and value.endswith("]"):
         value = value[1:-1]
@@ -110,14 +110,14 @@ def _host_key(host):
 
 
 def _authorities(host, port):
-    """Усі прийнятні Host/Origin-авторитети для одного імені хоста."""
+    """All accepted Host/Origin authorities for a single hostname."""
     value = _host_key(host)
     if not value:
         return set()
     if ":" not in value:
         return {f"{value}:{port}"}
-    # HTTP-клієнти надсилають IPv6-адреси в дужках; лишаємо й стару форму
-    # для сумісності з локальними сценаріями.
+    # HTTP clients send IPv6 addresses in brackets; keep the legacy form too
+    # for compatibility with local scripts.
     return {f"[{value}]:{port}", f"{value}:{port}"}
 
 
@@ -139,7 +139,7 @@ def _expected_hosts(host, port):
 
 
 def _write_text_atomic(path, text):
-    """Атомарний запис тексту: тимчасовий файл + os.replace, cleanup при помилці."""
+    """Atomic text write: temp file + os.replace, cleanup on error."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = f"{path}.tmp"
     try:
@@ -155,7 +155,7 @@ def _write_text_atomic(path, text):
 
 
 def _write_json_atomic(path, obj):
-    """Атомарний JSON-запис із забороною NaN/Infinity."""
+    """Atomic JSON write disallowing NaN/Infinity."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = f"{path}.tmp"
     try:
@@ -172,7 +172,7 @@ def _write_json_atomic(path, obj):
 
 
 def list_saved_maps(maps_dir, include_legacy=True):
-    """Список доступних карт: змінна оточення, каталог збережених карт, застарілий шлях."""
+    """List of available maps: env var, saved maps directory, legacy path."""
     out = []
     seen = set()
     env = (os.environ.get("FERIA_MAP") or os.environ.get("FERIA_DEFAULT_MAP") or "").strip()
@@ -195,7 +195,7 @@ def list_saved_maps(maps_dir, include_legacy=True):
 
 
 def resolve_default_map(maps_dir=None):
-    """Файл карти за замовчуванням: FERIA_MAP/FERIA_DEFAULT_MAP → save/maps → legacy."""
+    """Default map file: FERIA_MAP/FERIA_DEFAULT_MAP -> save/maps -> legacy."""
     maps = list_saved_maps(maps_dir or "", include_legacy=True)
     return maps[0]["path"] if maps else ""
 
@@ -209,7 +209,7 @@ def _config_get(sim, key, default=None):
 
 
 def _coerce_config_value(key, value):
-    """Повертає (ok, value). Для whitelist-полів допускаємо лише number/bool."""
+    """Return (ok, value). Only number/bool are allowed for whitelisted fields."""
     if key not in CONFIG_WHITELIST:
         return False, None
     spec = next((s for s in CONFIG_FIELDS if s[0] == key), None)
@@ -286,7 +286,7 @@ class AppState:
         return list_saved_maps(self.maps_dir, include_legacy=True)
 
     def _slot_dir(self, slot_id):
-        """Перевірений шлях до слота: жорсткий allowlist + realpath-контейнер."""
+        """Validated slot path: strict allowlist + realpath containment."""
         if not isinstance(slot_id, str) or not SAFE_SLOT_ID.fullmatch(slot_id):
             return None
         root = os.path.realpath(self.slots_dir)
@@ -307,7 +307,7 @@ class AppState:
         return f"{base}_{suffix}_{time.time_ns():020d}_{uuid.uuid4().hex[:6]}"
 
     def _rng(self):
-        """Генератор симуляції; створюємо зі збереженого seed, якщо ще немає."""
+        """Simulation RNG; initialized from saved seed if not yet created."""
         rng = getattr(self.sim, "rng", None)
         if rng is None:
             rng = random.Random(getattr(self.sim, "seed", 1))
@@ -500,7 +500,7 @@ class AppState:
                 map_mtime = 0
             return dict(
                 date=E.date_str(w), year=w["date"]["year"], month=w["date"]["month"], tick=t,
-                world_name=w["meta"].get("world_name", "Ферія"),
+                world_name=w["meta"].get("world_name", "Feria"),
                 era=w["meta"].get("era", LD.ERA_SHORT),
                 start_year=w["meta"].get("start_year", LD.START_YEAR),
                 is_feria=w["meta"].get("is_feria", True),
@@ -559,7 +559,7 @@ class AppState:
         with self.lock:
             sim = self.sim
             if sid not in sim.states:
-                return dict(error="Державу не знайдено")
+                return dict(error="State not found")
             st = sim.states[sid]
             s = RP.state_summary(sim, sid)
             low, high = RP.top_relations(sim, sid, 8)
@@ -586,7 +586,7 @@ class AppState:
                 pp = round(sum(sim.burgs[b]["pop"] + sim.burgs[b]["rural"] for b in pr.get("burgs", []) if b in sim.burgs))
                 occ = pr.get("occupied_by")
                 provs_out.append(dict(
-                    id=pid, uk=pr["uk"], form_uk=pr.get("form_uk", "Провінція"),
+                    id=pid, uk=pr["uk"], form_uk=pr.get("form_uk", "Province"),
                     burg=pr.get("burg"), burg_uk=sim.bname(pr.get("burg")),
                     pop=pp, occupied_by=occ, occupied_uk=sim.sname(occ) if occ else None,
                     siege=round(pr.get("siege", 0.0), 1),
@@ -625,7 +625,7 @@ class AppState:
             sim = self.sim
             pid = int(pid)
             if pid not in sim.provinces:
-                return dict(error="Провінцію не знайдено")
+                return dict(error="Province not found")
             pr = sim.provinces[pid]
             sid = pr["state"]
             core = pr.get("core_state", sid)
@@ -637,7 +637,7 @@ class AppState:
             )
             pop_tot = round(sum(b["pop"] + b["rural"] for b in p_burgs))
             return dict(
-                id=pid, uk=pr["uk"], name=pr["name"], form_uk=pr.get("form_uk", "Провінція"),
+                id=pid, uk=pr["uk"], name=pr["name"], form_uk=pr.get("form_uk", "Province"),
                 state=sid, state_uk=sim.sname(sid),
                 core_state=core, core_uk=sim.sname(core),
                 occupied_by=occ, occupied_uk=sim.sname(occ) if occ else None,
@@ -662,7 +662,7 @@ class AppState:
         with self.lock:
             sim = self.sim
             if mid not in sim.markets:
-                return dict(error="Ринок не знайдено")
+                return dict(error="Market not found")
             m = sim.markets[mid]
             sid = sim.market_state[mid]
             goods = []
@@ -724,11 +724,11 @@ class AppState:
             mercs = [dict(
                 name=m["name"], size=m["size"], unit=m["unit"],
                 home=sim.sname(m["home"]) if m["home"] in sim.states else "—",
-                employer=sim.sname(m["employer"]) if m["employer"] and sim.tick_index() < (m["contract_end"] or 0) else "Вільні",
+                employer=sim.sname(m["employer"]) if m["employer"] and sim.tick_index() < (m["contract_end"] or 0) else "Free",
             ) for m in w["mercs"]]
             orders = [dict(
                 name=o["name"], strength=o["strength"], unit=o["unit"],
-                state=sim.sname(o["state"]) if o["state"] in sim.states else "Наддержавний",
+                state=sim.sname(o["state"]) if o["state"] in sim.states else "Supranational",
             ) for o in w["orders"]]
             return dict(guilds=guilds, mercs=mercs, orders=orders)
 
@@ -756,11 +756,11 @@ class AppState:
         latest = os.path.join(self.undo_dir, files[-1])
         try:
             with gzip.open(latest, "rt", encoding="utf-8") as f:
-                # швидке читання лише початку для label не обов'язкове, файл ~1-2MB або json.load
+                # reading full JSON for label (~1-2MB) is fast enough
                 data = json.load(f)
-            return len(files), data.get("label", "Останній крок")
+            return len(files), data.get("label", "Last step")
         except Exception:
-            return len(files), "Останній крок"
+            return len(files), "Last step"
 
     def _push_undo(self, action_label):
         with self.lock:
@@ -801,7 +801,7 @@ class AppState:
         with self.lock:
             files = self._undo_files()
             if not files:
-                return dict(error="Немає дій для скасування")
+                return dict(error="Nothing to undo")
             latest = os.path.join(self.undo_dir, files[-1])
             with gzip.open(latest, "rt", encoding="utf-8") as f:
                 snap = json.load(f)
@@ -829,7 +829,7 @@ class AppState:
             self.sim.w.setdefault("meta", {})["map_rev"] = int(self.sim.w.get("meta", {}).get("map_rev", 1)) + 1
             ov = self.overview()
             os.remove(latest)
-            return dict(ok=True, message=f"Скасовано: {snap.get('label', 'остання дія')}", overview=ov)
+            return dict(ok=True, message=f"Undone: {snap.get('label', 'last action')}", overview=ov)
 
     def list_slots(self):
         if not os.path.isdir(self.slots_dir):
@@ -850,7 +850,7 @@ class AppState:
 
     def save_slot(self, name):
         with self.lock:
-            label = (name or "").strip() or f"Збереження {E.date_str(self.sim.w)}"
+            label = (name or "").strip() or f"Save {E.date_str(self.sim.w)}"
             label = label[:200]
             slot_id = self._new_slot_id(label)
             sdir = os.path.join(self.slots_dir, slot_id)
@@ -864,24 +864,24 @@ class AppState:
             meta = dict(
                 id=slot_id,
                 name=label,
-                world_name=self.sim.w.get("meta", {}).get("world_name", "Ферія"),
+                world_name=self.sim.w.get("meta", {}).get("world_name", "Feria"),
                 date=E.date_str(self.sim.w),
                 pop=round(sum(st.get("pop", 0) for st in self.sim.states.values())),
                 states=len(self.sim.states),
                 saved_at=time.strftime("%Y-%m-%d %H:%M:%S"),
             )
             _write_json_atomic(os.path.join(sdir, "meta.json"), meta)
-            return dict(ok=True, message=f"Збережено слот «{label}»", slot=meta, slots=self.list_slots())
+            return dict(ok=True, message=f"Saved slot '{label}'", slot=meta, slots=self.list_slots())
 
     def load_slot(self, slot_id):
         with self.lock:
             sdir = self._slot_dir(slot_id)
             if not sdir:
-                return dict(error="Невірний ідентифікатор слоту")
+                return dict(error="Invalid slot ID")
             wsrc = os.path.join(sdir, "world.json")
             if not os.path.isfile(wsrc):
-                return dict(error="Слот не знайдено")
-            self._push_undo("завантаження слоту")
+                return dict(error="Slot not found")
+            self._push_undo("load slot")
             shutil.copy2(wsrc, self.world_file)
             jsrc = os.path.join(sdir, "journal.jsonl")
             if os.path.isfile(jsrc):
@@ -898,40 +898,40 @@ class AppState:
             self.sim.w.setdefault("meta", {})["journal_file"] = self.journal_file
             self._ensure_geo()
             ov = self.overview()
-            return dict(ok=True, message=f"Завантажено слот «{slot_id}» ({ov['date']})", overview=ov)
+            return dict(ok=True, message=f"Loaded slot '{slot_id}' ({ov['date']})", overview=ov)
 
     def delete_slot(self, slot_id):
         with self.lock:
             sdir = self._slot_dir(slot_id)
             if not sdir:
-                return dict(error="Невірний ідентифікатор слоту")
+                return dict(error="Invalid slot ID")
             if not os.path.isdir(sdir) or os.path.islink(sdir):
-                return dict(error="Слот не знайдено")
+                return dict(error="Slot not found")
             shutil.rmtree(sdir)
-            return dict(ok=True, message="Слот видалено", slots=self.list_slots())
+            return dict(ok=True, message="Slot deleted", slots=self.list_slots())
 
     def apply_override(self, kind, target_id, fields):
         with self.lock:
             if kind not in ("state", "burg", "province"):
-                return dict(error="Невідомий тип об'єкта (дозволено state, burg або province)")
+                return dict(error="Unknown entity type (allowed: state, burg, or province)")
             try:
                 tid = int(target_id)
             except (TypeError, ValueError):
-                return dict(error="Невірний ID об'єкта")
+                return dict(error="Invalid entity ID")
             if not isinstance(fields, dict):
-                return dict(error="Поля правки мають бути об'єктом")
+                return dict(error="Edit fields must be an object")
             if kind == "province" and "loyalty" in fields:
                 raw_loyalty = fields["loyalty"]
                 if raw_loyalty is not None and str(raw_loyalty).strip() and _finite(raw_loyalty) is None:
-                    return dict(error="Лояльність має бути скінченним числом")
+                    return dict(error="Loyalty must be a finite number")
             world_name = str(self.sim.w.get("meta", {}).get("world_name", "Feria"))[:200]
             if world_name in ("", ".", ".."):
                 world_name = "Feria"
 
             if kind == "state":
                 if tid not in self.sim.states:
-                    return dict(error="Державу не знайдено")
-                self._push_undo(f"редагування держави {self.sim.sname(tid)}")
+                    return dict(error="State not found")
+                self._push_undo(f"edit state {self.sim.sname(tid)}")
                 st = self.sim.states[tid]
                 cleaned = {}
                 for k in ("uk", "ruler", "coins", "gov", "lore"):
@@ -953,9 +953,9 @@ class AppState:
                 log_name = st["uk"]
             elif kind == "province":
                 if tid not in self.sim.provinces:
-                    return dict(error="Провінцію не знайдено")
+                    return dict(error="Province not found")
                 pr = self.sim.provinces[tid]
-                self._push_undo(f"редагування провінції {pr['uk']}")
+                self._push_undo(f"edit province {pr['uk']}")
                 cleaned = {}
                 for k in ("uk", "governor", "loyalty", "lore", "specialty"):
                     if k in fields and fields[k] is not None:
@@ -981,8 +981,8 @@ class AppState:
                 log_name = pr["uk"]
             else:
                 if tid not in self.sim.burgs:
-                    return dict(error="Місто не знайдено")
-                self._push_undo(f"перейменування міста {self.sim.bname(tid)}")
+                    return dict(error="City not found")
+                self._push_undo(f"rename city {self.sim.bname(tid)}")
                 b = self.sim.burgs[tid]
                 cleaned = {}
                 if fields.get("uk") is not None and str(fields["uk"]).strip():
@@ -994,7 +994,7 @@ class AppState:
                             m["uk"] = val
                 log_name = b["uk"]
 
-            # Збереження у data/overrides.json
+            # Save to data/overrides.json
             os.makedirs(os.path.dirname(self.overrides_file), exist_ok=True)
             data = {}
             if os.path.exists(self.overrides_file):
@@ -1019,9 +1019,9 @@ class AppState:
                 data[sec][str(tid)] = root_entry
             _write_json_atomic(self.overrides_file, data)
 
-            self.sim.log("gm", f"Майстер гри оновив дані ({kind} #{tid}): {log_name}.")
+            self.sim.log("gm", f"GM updated entity ({kind} #{tid}): {log_name}.")
             self.save()
-            return dict(ok=True, message=f"Збережено правки для «{log_name}» у overrides.json", overview=self.overview())
+            return dict(ok=True, message=f"Saved overrides for '{log_name}' to overrides.json", overview=self.overview())
 
     def gm_edits(self):
         with self.lock:
@@ -1032,13 +1032,13 @@ class AppState:
             try:
                 plan = GM.validate_edit(self.sim, kind, action, payload)
             except ValueError as ex:
-                return dict(error=str(ex) or "Невірна правка")
-            self._push_undo(f"GM-правка: {plan['kind']} {plan['action']}")
+                return dict(error=str(ex) or "Invalid edit")
+            self._push_undo(f"GM edit: {plan['kind']} {plan['action']}")
             try:
                 message = GM.commit_edit(self.sim, plan)
             except ValueError as ex:
-                return dict(error=str(ex) or "Невірна правка")
-            self.sim.log("gm", f"Майстер гри: {message}.")
+                return dict(error=str(ex) or "Invalid edit")
+            self.sim.log("gm", f"GM: {message}.")
             self.save()
             ov = self.overview()
             ov["ok"] = True
@@ -1068,7 +1068,7 @@ class AppState:
         with self.lock:
             return dict(quests=DT.generate_quest_hooks(self.sim, state_id=state_id))
 
-    # ---------------------------------------------------------------- нові системи
+    # ---------------------------------------------------------------- new systems
     def config_data(self):
         with self.lock:
             sim = self.sim
@@ -1096,11 +1096,11 @@ class AppState:
             for k, v in updates.items():
                 ok, val = _coerce_config_value(str(k), v)
                 if not ok:
-                    return dict(error=f"Недозволене або некоректне значення config: {k}")
+                    return dict(error=f"Disallowed or invalid config value: {k}")
                 cleaned[str(k)] = val
             if not cleaned:
-                return dict(error="Немає змін конфігурації")
-            self._push_undo("зміна налаштувань симуляції")
+                return dict(error="No configuration changes")
+            self._push_undo("update simulation settings")
             cfg = self.sim.w.setdefault("config", {})
             for k, val in cleaned.items():
                 if "." in k:
@@ -1111,9 +1111,9 @@ class AppState:
                 else:
                     cfg[k] = val
             keys = ", ".join(sorted(cleaned))
-            self.sim.log("gm", f"Майстер гри змінив налаштування: {keys}.")
+            self.sim.log("gm", f"GM updated settings: {keys}.")
             self.save()
-            return dict(ok=True, message=f"Оновлено: {keys}", config=self.config_data()["config"])
+            return dict(ok=True, message=f"Updated: {keys}", config=self.config_data()["config"])
 
     def event_choices(self):
         with self.lock:
@@ -1144,7 +1144,7 @@ class AppState:
                 if 0 <= idx < len(active):
                     ev = active[idx]
             if ev is None:
-                return dict(error="Активну подію не знайдено")
+                return dict(error="Active event not found")
             if ev.get("uid") is None:
                 seq = int(sim.w.get("_event_seq", 0)) + 1
                 sim.w["_event_seq"] = seq
@@ -1152,15 +1152,15 @@ class AppState:
             label = (getattr(LD, "EVENT_CHOICES", {}) or {}).get(ev.get("key"), [])
             label = next((c.get("label", choice_id) for c in label
                           if isinstance(c, dict) and str(c.get("id")) == str(choice_id)), choice_id)
-            self._push_undo(f"вибір події: {label}")
+            self._push_undo(f"event choice: {label}")
             try:
                 done = EV.apply_event_choice(sim, ev["uid"], choice_id)
             except Exception as ex:
-                return dict(error=f"Не вдалося застосувати вибір: {ex}")
+                return dict(error=f"Failed to apply choice: {ex}")
             if not done:
-                return dict(error="Варіант вибору не знайдено")
+                return dict(error="Choice option not found")
             self.save()
-            msg = sim.w["journal"][-1]["text"] if sim.w["journal"] else f"Вибір «{label}» застосовано"
+            msg = sim.w["journal"][-1]["text"] if sim.w["journal"] else f"Choice '{label}' applied"
             return dict(ok=True, message=msg, choice=done if isinstance(done, dict) else dict(label=label))
 
     def quest_board(self, state_id=None):
@@ -1181,22 +1181,22 @@ class AppState:
     def quest_accept(self, quest_id, state_id=None):
         with self.lock:
             sid = state_id if state_id not in (None, "", "all") else None
-            self._push_undo("прийняття квесту")
+            self._push_undo("accept quest")
             quest = DT.accept_quest(self.sim, quest_id, state_id=sid)
             if not quest:
-                return dict(error="Квест не знайдено на дошці оголошень")
+                return dict(error="Quest not found on board")
             self.save()
-            return dict(ok=True, message=f"Квест «{quest.get('title', quest_id)}» прийнято",
+            return dict(ok=True, message=f"Quest '{quest.get('title', quest_id)}' accepted",
                         quest=quest, board=self.quest_board())
 
     def quest_complete(self, quest_id, success=True):
         with self.lock:
-            self._push_undo("завершення квесту")
+            self._push_undo("complete quest")
             quest = DT.complete_quest(self.sim, quest_id, success=bool(success))
             if not quest:
-                return dict(error="Прийнятий квест не знайдено")
+                return dict(error="Accepted quest not found")
             self.save()
-            return dict(ok=True, message=f"Квест «{quest.get('title', quest_id)}» закрито",
+            return dict(ok=True, message=f"Quest '{quest.get('title', quest_id)}' closed",
                         quest=quest, board=self.quest_board())
 
     def npc_board(self):
@@ -1207,11 +1207,11 @@ class AppState:
     def generate_npc(self, state_id=None, role=None):
         with self.lock:
             sid = state_id if state_id not in (None, "", "all") else None
-            self._push_undo("генерація NPC")
+            self._push_undo("generate NPC")
             try:
                 npc = DT.generate_npc(self.sim, state_id=sid, role=role or None)
             except Exception as ex:
-                return dict(error=f"Не вдалося створити NPC: {ex}")
+                return dict(error=f"Failed to create NPC: {ex}")
             board = self.sim.w.setdefault("npcs", [])
             if not isinstance(board, list):
                 board = []
@@ -1219,7 +1219,7 @@ class AppState:
             npc = dict(npc, created_tick=self.sim.tick_index())
             board.append(npc)
             self.save()
-            return dict(ok=True, message=f"Створено: {npc['name']} — {npc['role']}",
+            return dict(ok=True, message=f"Created: {npc['name']} — {npc['role']}",
                         npc=npc, npcs=board)
 
     def shop_buy(self, burg_id, item_id, qty=1):
@@ -1228,34 +1228,34 @@ class AppState:
             try:
                 bid = int(burg_id)
             except (TypeError, ValueError):
-                return dict(error="Невірний ID міста")
+                return dict(error="Invalid city ID")
             try:
                 count = max(1, min(99, int(qty)))
             except (TypeError, ValueError):
-                return dict(error="Невірна кількість")
+                return dict(error="Invalid quantity")
             try:
                 retail = DT.city_retail_prices(sim, bid)
             except Exception as ex:
                 return dict(error=str(ex))
             item = next((x for x in retail.get("items", []) if str(x.get("id")) == str(item_id)), None)
             if item is None:
-                return dict(error="Товар не знайдено у каталозі")
+                return dict(error="Item not found in catalog")
             if int(item.get("available", 0)) < count:
-                return dict(error=f"На ринку є лише {item.get('available', 0)} шт.")
-            self._push_undo(f"купівля {item['name']} ×{count}")
+                return dict(error=f"Only {item.get('available', 0)} available in market")
+            self._push_undo(f"buy {item['name']} x{count}")
             res = DT.purchase_shop_item(sim, bid, item_id, count)
             if not res.get("ok"):
-                return dict(error=res.get("reason", "Покупку скасовано"))
+                return dict(error=res.get("reason", "Purchase cancelled"))
             self.save()
-            return dict(ok=True, message=f"Куплено {item['name']} ×{count} за {res.get('coins', '')}",
+            return dict(ok=True, message=f"Purchased {item['name']} x{count} for {res.get('coins', '')}",
                         receipt=res, retail=DT.city_retail_prices(sim, bid))
 
     def fork(self, name):
         with self.lock:
-            label = ((name or "").strip() or f"Гілка {E.date_str(self.sim.w)}")[:200]
+            label = ((name or "").strip() or f"Branch {E.date_str(self.sim.w)}")[:200]
             slot_id = self._new_slot_id(label, fork=True)
             sdir = os.path.join(self.slots_dir, slot_id)
-            self._push_undo(f"гілка «{label}»")
+            self._push_undo(f"branch '{label}'")
             self.save()
             os.makedirs(sdir, exist_ok=False)
             shutil.copy2(self.world_file, os.path.join(sdir, "world.json"))
@@ -1266,23 +1266,23 @@ class AppState:
             meta = dict(
                 id=slot_id, name=label, fork=True,
                 parent_world=self.world_file,
-                world_name=self.sim.w.get("meta", {}).get("world_name", "Ферія"),
+                world_name=self.sim.w.get("meta", {}).get("world_name", "Feria"),
                 date=E.date_str(self.sim.w),
                 pop=round(sum(st.get("pop", 0) for st in self.sim.states.values())),
                 states=len(self.sim.states),
                 saved_at=time.strftime("%Y-%m-%d %H:%M:%S"),
             )
             _write_json_atomic(os.path.join(sdir, "meta.json"), meta)
-            return dict(ok=True, message=f"Гілка «{label}» створена; поточний світ не змінено",
+            return dict(ok=True, message=f"Branch '{label}' created; current world unchanged",
                         slot=meta, slots=self.list_slots())
 
     def step(self, months, export_report=False):
         months = _finite(months)
         if months is None:
-            return dict(error="Кількість місяців має бути скінченним числом")
+            return dict(error="Months must be a finite number")
         months = max(1, min(int(months), 24))
         with self.lock:
-            self._push_undo(f"+{months} міс.")
+            self._push_undo(f"+{months} mo")
             self.sim.run(months)
             self.save()
             if export_report:
@@ -1296,7 +1296,7 @@ class AppState:
             months = 1
         jid = uuid.uuid4().hex[:12]
         with self._jobs_lock:
-            # зберігаємо лише останні 16 завдань
+            # keep only the last 16 jobs
             if len(self._jobs) > 16:
                 oldest = list(self._jobs.keys())[:-16]
                 for k in oldest:
@@ -1306,7 +1306,7 @@ class AppState:
         def _worker():
             try:
                 with self.lock:
-                    self._push_undo(f"+{months} міс.")
+                    self._push_undo(f"+{months} mo")
                 for i in range(months):
                     with self.lock:
                         self.sim.tick()
@@ -1335,32 +1335,32 @@ class AppState:
         with self._jobs_lock:
             job = self._jobs.get(str(job_id or ""))
             if not job:
-                return dict(error="Завдання не знайдено")
+                return dict(error="Job not found")
             return dict(job)
 
     def fire_event(self, key, target_id=None, sev=None):
         with self.lock:
             if key not in LD.EVENT_TABLE:
-                return dict(error="Невідомий тип події")
-            self._push_undo(f"подія {LD.EVENT_TITLES.get(key, key)}")
+                return dict(error="Unknown event type")
+            self._push_undo(f"event {LD.EVENT_TITLES.get(key, key)}")
             self.sim._index_mods()
             if not hasattr(self.sim, "acc"):
                 self.sim.acc = dict(pop={}, gdp={})
             tgt = int(target_id) if target_id not in (None, "", "auto") else None
             EV.fire(self.sim, self._rng(), key, target=tgt, sev=int(sev) if sev else None)
             self.save()
-            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else "Подія відбулася"
+            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else "Event occurred"
             return dict(ok=True, message=msg)
 
     def declare_war(self, a, b):
         with self.lock:
             a, b = int(a), int(b)
             if a == b or a not in self.sim.states or b not in self.sim.states:
-                return dict(error="Невірні держави")
+                return dict(error="Invalid states")
             if PO.in_war_between(self.sim, a, b):
-                return dict(error="Ці держави вже воюють")
-            self._push_undo(f"війна {self.sim.sname(a)} — {self.sim.sname(b)}")
-            PO.declare_war(self.sim, a, b, self._rng(), casus="воля майстра гри")
+                return dict(error="These states are already at war")
+            self._push_undo(f"war {self.sim.sname(a)} — {self.sim.sname(b)}")
+            PO.declare_war(self.sim, a, b, self._rng(), casus="GM decree")
             self.save()
             return dict(ok=True, message=self.sim.w["journal"][-1]["text"])
 
@@ -1369,8 +1369,8 @@ class AppState:
             war_id = int(war_id)
             wr = next((w for w in self.sim.w["wars"] if w["id"] == war_id), None)
             if not wr:
-                return dict(error="Війну не знайдено")
-            self._push_undo(f"мир ({wr['name']})")
+                return dict(error="War not found")
+            self._push_undo(f"peace ({wr['name']})")
             PO.negotiate_peace(self.sim, wr, terms=terms, rng=self._rng())
             self.save()
             return dict(ok=True, message=self.sim.w["journal"][-1]["text"], overview=self.overview())
@@ -1417,19 +1417,19 @@ class AppState:
             try:
                 ai, bi = int(a), int(b)
             except (TypeError, ValueError):
-                return dict(error="Невірні ID держав")
-            self._push_undo(f"пакт {kind}")
+                return dict(error="Invalid state IDs")
+            self._push_undo(f"pact {kind}")
             try:
                 PO.set_pact(self.sim, ai, bi, str(kind), active=bool(active))
             except ValueError as ex:
                 return dict(error=str(ex))
             self.save()
-            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else "Пакт оновлено"
+            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else "Pact updated"
             return dict(ok=True, message=msg, diplomacy=self.diplomacy_data(), overview=self.overview())
 
     def resolve_faction(self, faction_id, action):
         with self.lock:
-            self._push_undo(f"рішення щодо фракції {faction_id}")
+            self._push_undo(f"faction decision {faction_id}")
             try:
                 res = PO.resolve_faction(self.sim, faction_id, action)
             except ValueError as ex:
@@ -1439,13 +1439,13 @@ class AppState:
 
     def build_structure(self, burg_id, building_id):
         with self.lock:
-            self._push_undo(f"будівництво {building_id}")
+            self._push_undo(f"build {building_id}")
             try:
                 _, cost = RT.build_structure(self.sim, int(burg_id), building_id, pay_from_treasury=True)
             except (ValueError, TypeError) as ex:
                 return dict(error=str(ex))
             self.save()
-            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else f"Споруду збудовано ({cost:.0f} зм)"
+            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else f"Structure built ({cost:.0f} gp)"
             return dict(ok=True, message=msg, overview=self.overview())
 
     def party_data(self):
@@ -1461,30 +1461,30 @@ class AppState:
 
     def party_move(self, to_burg_id, mode=None, consume_supplies=True):
         with self.lock:
-            self._push_undo("подорож D&D партії")
+            self._push_undo("D&D party travel")
             try:
                 res = DT.move_party(self.sim, int(to_burg_id), mode=mode, consume_supplies=bool(consume_supplies))
             except (ValueError, TypeError, KeyError) as ex:
                 return dict(error=str(ex))
             self.save()
-            return dict(ok=True, message=f"Партія прибула до {res['route']['to_uk']}", **res, overview=self.overview())
+            return dict(ok=True, message=f"Party arrived at {res['route']['to_uk']}", **res, overview=self.overview())
 
     def party_update(self, **kw):
         with self.lock:
-            self._push_undo("оновлення D&D партії")
+            self._push_undo("update D&D party")
             p = DT.update_party(self.sim, **kw)
             self.save()
-            return dict(ok=True, message="Дані партії оновлено", party=p, overview=self.overview())
+            return dict(ok=True, message="Party data updated", party=p, overview=self.overview())
 
     def party_asset(self, kind, burg_id=None, name=None):
         with self.lock:
-            self._push_undo(f"придбання активу партії ({kind})")
+            self._push_undo(f"buy party asset ({kind})")
             try:
                 res = DT.buy_party_asset(self.sim, kind, burg_id=burg_id, name=name)
             except (ValueError, TypeError) as ex:
                 return dict(error=str(ex))
             self.save()
-            return dict(ok=True, message=f"Придбано: {res['asset']['name']}", **res, overview=self.overview())
+            return dict(ok=True, message=f"Purchased: {res['asset']['name']}", **res, overview=self.overview())
 
     def party_scene(self, burg_id=None, kind="auto"):
         with self.lock:
@@ -1507,10 +1507,10 @@ class AppState:
 
     def sync_obsidian(self, vault=None):
         with self.lock:
-            self._push_undo("імпорт правок з Obsidian")
+            self._push_undo("import Obsidian edits")
             res = RP.sync_from_obsidian(self.sim, vault=vault or self.vault, overrides_path=self.overrides_file)
             self.save()
-            return dict(**res, message=f"Імпортовано з Obsidian: оновлено держав — {res['count']}", overview=self.overview())
+            return dict(**res, message=f"Imported from Obsidian: states updated — {res['count']}", overview=self.overview())
 
     def foundry_export_data(self, burg_id=None, out_dir=None):
         with self.lock:
@@ -1520,43 +1520,43 @@ class AppState:
         with self.lock:
             sid = int(sid)
             if sid not in self.sim.states:
-                return dict(error="Державу не знайдено")
+                return dict(error="State not found")
             if field not in ("treasury", "tax_mult", "stability", "legitimacy", "poll_tax", "sales_tax", "debt"):
-                return dict(error="Заборонене поле")
+                return dict(error="Forbidden field")
             num = _finite(value)
             if num is None:
-                return dict(error="Значення має бути скінченним числом")
+                return dict(error="Value must be a finite number")
             st = self.sim.states[sid]
-            self._push_undo(f"зміна {field} ({st['uk']})")
+            self._push_undo(f"change {field} ({st['uk']})")
             old = st[field]
             st[field] = num
-            self.sim.log("gm", f"Майстер гри змінив {field} держави {st['uk']}: {old} → {num}.", state=sid)
+            self.sim.log("gm", f"GM changed {field} of {st['uk']}: {old} -> {num}.", state=sid)
             self.save()
             return dict(ok=True, message=f"{st['uk']}: {field} = {num}")
 
     def export_report(self):
         with self.lock:
             RP.write_all(self.sim, self.vault)
-            return dict(ok=True, message="Нотатки Obsidian оновлено")
+            return dict(ok=True, message="Obsidian notes updated")
 
     def build_road(self, edge_index, target_kind=None):
         with self.lock:
             try:
                 idx = int(edge_index)
             except (TypeError, ValueError):
-                return dict(error="Невірний індекс маршруту")
+                return dict(error="Invalid route index")
             if idx < 0 or idx >= len(self.sim.edges):
-                return dict(error="Маршрут не знайдено")
+                return dict(error="Route not found")
             e = self.sim.edges[idx]
             if e.get("sea"):
-                return dict(error="Неможливо прокласти суходільну дорогу по морю")
-            self._push_undo("будівництво дороги")
+                return dict(error="Cannot build a land road over sea")
+            self._push_undo("build road")
             try:
                 _, cost_zm = RT.build_road(self.sim, idx, target_kind=target_kind)
             except ValueError as ex:
                 return dict(error=str(ex))
             self.save()
-            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else f"Дорогу збудовано ({cost_zm:.0f} зм)"
+            msg = self.sim.w["journal"][-1]["text"] if self.sim.w["journal"] else f"Road built ({cost_zm:.0f} gp)"
             return dict(ok=True, message=msg, overview=self.overview())
 
     def _init_from_map(self, map_path, year=None, era=None, seed=1):
@@ -1596,9 +1596,9 @@ class AppState:
         world["history"] = dict(states=[], world=[])
         world["journal"] = []
         world["mods"] = []
-        sim.log("start", f"Симуляцію розпочато: {E.date_str(world)}. Світ {world['meta']['world_name']}: "
-                f"{len(world['states'])} держав, {len(world['burgs'])} міст, {len(world['markets'])} ринків.")
-        self._push_undo(f"імпорт карти {os.path.basename(map_path)}")
+        sim.log("start", f"Simulation started: {E.date_str(world)}. World {world['meta']['world_name']}: "
+                f"{len(world['states'])} states, {len(world['burgs'])} cities, {len(world['markets'])} markets.")
+        self._push_undo(f"import map {os.path.basename(map_path)}")
         if os.path.exists(self.journal_file):
             os.remove(self.journal_file)
         self.sim = sim
@@ -1610,7 +1610,7 @@ class AppState:
             geo = IM.extract_map_geometry(map_path, world)
             IM.save_map_geo(geo, self.geo_file)
         self.save()
-        return dict(ok=True, message=f"Карту «{world['meta']['world_name']}» завантажено ({E.date_str(world)})",
+        return dict(ok=True, message=f"Map '{world['meta']['world_name']}' loaded ({E.date_str(world)})",
                     world_name=world["meta"]["world_name"], date=E.date_str(world),
                     states=len(world["states"]), burgs=len(world["burgs"]), markets=len(world["markets"]),
                     has_native_economy=world["meta"].get("has_native_economy", True),
@@ -1621,27 +1621,27 @@ class AppState:
             try:
                 b64 = str(content_b64 or "")
                 if len(b64) > int(MAX_UPLOAD_BYTES * 4 / 3) + 8:
-                    return dict(error="Файл карти занадто великий")
+                    return dict(error="Map file is too large")
                 raw = base64.b64decode(b64, validate=True)
                 if not raw or len(raw) > MAX_UPLOAD_BYTES:
-                    return dict(error="Файл карти занадто великий або порожній")
+                    return dict(error="Map file is too large or empty")
                 name = os.path.basename(str(filename or "map.map"))
                 name = re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .")[:120]
                 if not name or not SAFE_MAP_NAME.fullmatch(name):
-                    return dict(error="Недозволене ім'я файлу карти")
+                    return dict(error="Disallowed map filename")
                 if os.path.splitext(name)[1].lower() not in (".map", ".json", ".gz"):
-                    return dict(error="Підтримуються лише .map, .json та .map.gz")
+                    return dict(error="Only .map, .json, and .map.gz are supported")
                 if name.lower().endswith(".gz"):
                     dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
                     try:
                         text = dec.decompress(raw, MAX_MAP_TEXT_BYTES + 1)
                         if not dec.eof or len(text) > MAX_MAP_TEXT_BYTES:
-                            return dict(error="Розпакована карта занадто велика")
+                            return dict(error="Decompressed map is too large")
                         text += dec.flush(max(0, MAX_MAP_TEXT_BYTES + 1 - len(text)))
                     except zlib.error:
-                        return dict(error="Пошкоджений gzip-архів карти")
+                        return dict(error="Corrupted gzip map archive")
                     if len(text) > MAX_MAP_TEXT_BYTES:
-                        return dict(error="Розпакована карта занадто велика")
+                        return dict(error="Decompressed map is too large")
                 os.makedirs(self.maps_dir, exist_ok=True)
                 out_path = os.path.join(self.maps_dir, name)
                 tmp = os.path.join(self.maps_dir, f".upload_{uuid.uuid4().hex}.tmp")
@@ -1654,7 +1654,7 @@ class AppState:
                         os.remove(tmp)
                 return self._init_from_map(out_path, year=year, era=era, seed=seed)
             except Exception as ex:
-                return dict(error=f"Помилка імпорту карти: {type(ex).__name__}")
+                return dict(error=f"Map import error: {type(ex).__name__}")
 
     def switch_map(self, map_path, year=None, era=None, seed=1):
         with self.lock:
@@ -1662,36 +1662,36 @@ class AppState:
                 allowed = {os.path.realpath(m["path"]) for m in self._list_saved_maps()}
                 target = os.path.realpath(str(map_path or ""))
                 if target not in allowed or not os.path.isfile(target) or os.path.islink(target):
-                    return dict(error="Карту не знайдено у списку дозволених")
+                    return dict(error="Map not found in allowlist")
                 return self._init_from_map(target, year=year, era=era, seed=seed)
             except Exception as ex:
-                return dict(error=f"Помилка завантаження карти: {type(ex).__name__}")
+                return dict(error=f"Map load error: {type(ex).__name__}")
 
     def create_custom_map(self, params):
         with self.lock:
             try:
-                self._push_undo("створення нової карти")
+                self._push_undo("create new map")
                 sim, saved_path = MB.create_custom_world(params, maps_dir=self.maps_dir)
                 if os.path.exists(self.journal_file):
                     os.remove(self.journal_file)
                 self.sim = sim
                 self.sim.journal_path = self.journal_file
                 self.sim.w.setdefault("meta", {})["journal_file"] = self.journal_file
-                self.sim.log("start", f"Створено власну карту «{self.sim.w['meta']['world_name']}» ({E.date_str(self.sim.w)}).")
+                self.sim.log("start", f"Created custom map '{self.sim.w['meta']['world_name']}' ({E.date_str(self.sim.w)}).")
                 MB.rebuild_custom_geometry(self.sim, self.geo_file)
                 self.save()
                 return dict(
                     ok=True,
-                    message=f"Створено нову карту «{self.sim.w['meta']['world_name']}».",
+                    message=f"Created new map '{self.sim.w['meta']['world_name']}'.",
                     saved_path=saved_path,
                     overview=self.overview(),
                 )
             except Exception as ex:
-                return dict(error=f"Помилка створення карти: {ex}")
+                return dict(error=f"Map creation error: {ex}")
 
     def world_entity(self, kind, action, data):
         with self.lock:
-            self._push_undo(f"редактор світу: {kind}/{action}")
+            self._push_undo(f"world editor: {kind}/{action}")
             res = MB.world_entity_crud(self.sim, kind, action, data, geo_path=self.geo_file)
             if res.get("error"):
                 return res
@@ -1701,7 +1701,7 @@ class AppState:
 
     def import_custom_data(self, payload):
         with self.lock:
-            self._push_undo("імпорт власних даних")
+            self._push_undo("import custom data")
             res = MB.import_custom_data(self.sim, payload, geo_path=self.geo_file)
             if res.get("error"):
                 return res
@@ -1732,17 +1732,17 @@ class AppState:
         with self.lock:
             name = os.path.basename(str(filename or ""))
             if not name or not SAFE_MAP_NAME.fullmatch(name):
-                raise ValueError("Недозволена назва файлу підложки")
+                raise ValueError("Disallowed underlay filename")
             ext = os.path.splitext(name)[1].lower()
             ctypes = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
             ctype = ctypes.get(ext)
             if not ctype:
-                raise ValueError("Підтримуються лише .png, .jpg, .jpeg та .webp")
+                raise ValueError("Only .png, .jpg, .jpeg, and .webp are supported")
             root = os.path.realpath(self.maps_dir)
             cand = os.path.join(root, name)
             target = os.path.realpath(cand)
             if os.path.commonpath([root, target]) != root or os.path.islink(cand) or not os.path.isfile(target):
-                raise ValueError("Файл підложки не знайдено")
+                raise ValueError("Underlay file not found")
             with open(target, "rb") as f:
                 return f.read(), ctype
 
@@ -1753,10 +1753,10 @@ class AppState:
                 if "," in b64 and b64.lstrip().startswith("data:"):
                     b64 = b64.split(",", 1)[1]
                 if len(b64) > int(MAX_UPLOAD_BYTES * 4 / 3) + 8:
-                    return dict(error="Зображення карти занадто велике")
+                    return dict(error="Map image is too large")
                 raw = base64.b64decode(b64, validate=True)
                 if not raw or len(raw) > MAX_UPLOAD_BYTES:
-                    return dict(error="Порожній або занадто великий файл зображення")
+                    return dict(error="Empty or oversized image file")
                 fname = os.path.basename(str(body.get("filename") or "map.png"))
                 ext = os.path.splitext(fname)[1].lower()
                 if ext not in (".png", ".jpg", ".jpeg", ".webp"):
@@ -1776,15 +1776,15 @@ class AppState:
                     raise
                 return dict(ok=True, draft=draft)
             except Exception as ex:
-                return dict(error=str(ex) or f"Помилка аналізу зображення: {type(ex).__name__}")
+                return dict(error=str(ex) or f"Image analysis error: {type(ex).__name__}")
 
     def finalize_map_image(self, body):
         with self.lock:
             try:
                 draft = body.get("draft") if isinstance(body, dict) else None
                 if not isinstance(draft, dict):
-                    return dict(error="Очікується об'єкт чернетки draft")
-                self._push_undo("створення світу зі скріна")
+                    return dict(error="Expected a draft object")
+                self._push_undo("create world from screenshot")
                 sim, saved_path = IM_MAP.finalize_image_world(draft, maps_dir=self.maps_dir)
                 if os.path.exists(self.journal_file):
                     os.remove(self.journal_file)
@@ -1793,19 +1793,19 @@ class AppState:
                 self.sim.w.setdefault("meta", {})["journal_file"] = self.journal_file
                 self.sim.log(
                     "start",
-                    f"Створено світ «{self.sim.w['meta']['world_name']}» зі скріна карти "
-                    f"({len(self.sim.states)} держав, {len(self.sim.burgs)} міст).",
+                    f"Created world '{self.sim.w['meta']['world_name']}' from map screenshot "
+                    f"({len(self.sim.states)} states, {len(self.sim.burgs)} cities).",
                 )
                 MB.rebuild_custom_geometry(self.sim, self.geo_file)
                 self.save()
                 return dict(
                     ok=True,
-                    message=f"Створено світ «{self.sim.w['meta']['world_name']}» ({len(self.sim.states)} держав, {len(self.sim.burgs)} міст).",
+                    message=f"Created world '{self.sim.w['meta']['world_name']}' ({len(self.sim.states)} states, {len(self.sim.burgs)} cities).",
                     saved_path=saved_path,
                     overview=self.overview(),
                 )
             except Exception as ex:
-                return dict(error=str(ex) or f"Помилка фіналізації карти: {type(ex).__name__}")
+                return dict(error=str(ex) or f"Map finalization error: {type(ex).__name__}")
 
     def setup_ocr(self, body=None):
         b = body if isinstance(body, dict) else {}
@@ -1833,7 +1833,7 @@ class AppState:
                                 sim=self.sim,
                             ))
                     if not docs:
-                        return dict(error="Вставте Markdown-текст або оберіть .md файл(и) з Obsidian")
+                        return dict(error="Paste Markdown text or choose Obsidian .md file(s)")
                     parsed = RP._merge_parsed_obsidian(docs)
                     return dict(ok=True, parsed=parsed)
 
@@ -1860,8 +1860,8 @@ class AppState:
                         elif b.get("vault"):
                             parsed = RP.scan_obsidian_vault(vault_path=b.get("vault"), sim=self.sim)
                     if not isinstance(parsed, dict):
-                        return dict(error="Немає даних Obsidian для імпорту")
-                    self._push_undo("імпорт даних з Obsidian")
+                        return dict(error="No Obsidian data to import")
+                    self._push_undo("import Obsidian data")
                     res = RP.apply_obsidian_import(
                         self.sim,
                         parsed,
@@ -1874,14 +1874,14 @@ class AppState:
                     self.save()
                     return dict(
                         ok=True,
-                        message=res.get("message") or "Дані з Obsidian імпортовано.",
+                        message=res.get("message") or "Obsidian data imported.",
                         counts=res.get("counts") or {},
                         overview=self.overview(),
                     )
 
-                return dict(error=f"Невідома дія import_obsidian: {action}")
+                return dict(error=f"Unknown import_obsidian action: {action}")
             except Exception as ex:
-                return dict(error=str(ex) or f"Помилка імпорту Obsidian: {type(ex).__name__}")
+                return dict(error=str(ex) or f"Obsidian import error: {type(ex).__name__}")
 
 
 def make_handler(app: AppState, expected_hosts=None):
@@ -1938,38 +1938,38 @@ def make_handler(app: AppState, expected_hosts=None):
             val = qs.get(key, [None])[0]
             if val is None or val == "":
                 if required:
-                    raise ValueError(f"Параметр {key} обов'язковий")
+                    raise ValueError(f"Parameter {key} is required")
                 return default
             try:
                 return int(val)
             except (TypeError, ValueError):
-                raise ValueError(f"Параметр {key} має бути цілим числом")
+                raise ValueError(f"Parameter {key} must be an integer")
 
         def _body(self):
             if self.headers.get("Transfer-Encoding"):
-                raise ValueError("Transfer-Encoding не підтримується")
+                raise ValueError("Transfer-Encoding is not supported")
             ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
             if ctype != "application/json":
-                raise ValueError("Потрібен Content-Type: application/json")
+                raise ValueError("Content-Type: application/json is required")
             try:
                 ln = int(self.headers.get("Content-Length", 0) or 0)
             except (TypeError, ValueError):
-                raise ValueError("Невірний Content-Length")
+                raise ValueError("Invalid Content-Length")
             if ln <= 0 or ln > MAX_BODY_BYTES:
-                raise ValueError("Недозволений розмір запиту")
+                raise ValueError("Disallowed request size")
             raw = self.rfile.read(ln)
             if len(raw) != ln:
-                raise ValueError("Неповне тіло запиту")
+                raise ValueError("Incomplete request body")
 
             def reject_constant(value):
-                raise ValueError(f"Недозволене числове значення: {value}")
+                raise ValueError(f"Disallowed numeric value: {value}")
 
             try:
                 data = json.loads(raw.decode("utf-8"), parse_constant=reject_constant)
             except (UnicodeDecodeError, json.JSONDecodeError):
-                raise ValueError("Тіло запиту має бути коректним JSON")
+                raise ValueError("Request body must be valid JSON")
             if not isinstance(data, dict):
-                raise ValueError("Тіло запиту має бути JSON-об'єктом")
+                raise ValueError("Request body must be a JSON object")
             return data
 
         def do_GET(self):
@@ -2038,10 +2038,10 @@ def make_handler(app: AppState, expected_hosts=None):
                 else:
                     self._json({"error": "Not found"}, 404)
             except ValueError as ex:
-                self._json({"error": str(ex) or "Невірний запит"}, 400)
+                self._json({"error": str(ex) or "Bad request"}, 400)
             except Exception:
                 self.log_error("Unhandled request error")
-                self._json({"error": "Внутрішня помилка сервера"}, 500)
+                self._json({"error": "Internal server error"}, 500)
 
         def do_POST(self):
             try:
@@ -2153,16 +2153,16 @@ def make_handler(app: AppState, expected_hosts=None):
                 else:
                     self._json({"error": "Not found"}, 404)
             except ValueError as ex:
-                self._json({"error": str(ex) or "Невірний запит"}, 400)
+                self._json({"error": str(ex) or "Bad request"}, 400)
             except Exception:
                 self.log_error("Unhandled request error")
-                self._json({"error": "Внутрішня помилка сервера"}, 500)
+                self._json({"error": "Internal server error"}, 500)
 
     return Handler
 
 
 def ensure_initial_world(world_file, journal_file):
-    """Створює стартовий світ автоматично при першому запуску, якщо world.json ще не існує."""
+    """Auto-create starter world on first launch if world.json does not exist yet."""
     if os.path.exists(world_file):
         return "existing"
     save_dir = os.path.dirname(os.path.abspath(world_file))
@@ -2183,15 +2183,15 @@ def ensure_initial_world(world_file, journal_file):
         world["mods"] = []
         sim.log(
             "start",
-            f"Симуляцію розпочато: {E.date_str(world)}. Світ {world['meta']['world_name']}: "
-            f"{len(world['states'])} держав, {len(world['burgs'])} міст.",
+            f"Simulation started: {E.date_str(world)}. World {world['meta']['world_name']}: "
+            f"{len(world['states'])} states, {len(world['burgs'])} cities.",
         )
         mode = "from_map"
         geo_data = IM.extract_map_geometry(src, sim.w)
     else:
         sim, _ = MB.create_custom_world(
             dict(
-                name="Ферія",
+                name="Feria",
                 template="procedural",
                 states=6,
                 burgs=24,
@@ -2225,7 +2225,7 @@ def ensure_initial_world(world_file, journal_file):
 def run_server(world_file, journal_file, host="127.0.0.1", port=8765, vault=None, open_browser=True):
     mode = ensure_initial_world(world_file, journal_file)
     if mode != "existing":
-        print(f"Автоматично ініціалізовано стартовий світ ({mode}) → {world_file}")
+        print(f"Auto-initialized starter world ({mode}) -> {world_file}")
     app = AppState(world_file, journal_file, vault=vault)
     bind_host = _host_key(host)
     ipv6 = ":" in bind_host
@@ -2239,11 +2239,11 @@ def run_server(world_file, journal_file, host="127.0.0.1", port=8765, vault=None
     display_host = f"[{bind_host}]" if ipv6 else (bind_host or "127.0.0.1")
     url = f"http://{display_host}:{port}/"
     if bind_host not in ("", "127.0.0.1", "localhost", "::1"):
-        print("Увага: сервер доступний з інших хостів без авторизації — використовуйте лише довірену мережу.")
-    print(f"Веб-панель Ферії запущено: {url} (Ctrl+C для зупинки)")
+        print("Warning: server is exposed to other hosts without auth — use only on a trusted network.")
+    print(f"Feria web dashboard running: {url} (Ctrl+C to stop)")
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nСервер зупинено.")
+        print("\nServer stopped.")

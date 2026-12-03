@@ -7,13 +7,13 @@ description: >-
 
 # Feria UI & Canvas Workflow
 
-Правила безпечної та продуктивної роботи з фронтендом `feria_sim/ui.html`.
+Rules for safe and performant work with the `feria_sim/ui.html` frontend.
 
-## Обов'язкові правила
+## Mandatory Rules
 
-1. **XSS-безпека**: будь-які рядки світу (`uk`, `name`, `lore`, `governor`, `specialty`, назви подій/товарів) перед вставкою у шаблонний HTML пропускати через `escHtml(...)` (і уникати сирих рядків у `onclick="..."`).
-2. **Контракт `/api/map_geo`**: зберігати ключі `has_svg`, `land`, `states`, `borders`, `prov_borders`, `prov_bodies`, `rivers`, `lakes`.
-3. **Продуктивність Canvas**:
-   - Не перебудовувати об'єкти `Path2D` у `drawMap()` — компілювати їх один раз у `loadGeo()`.
-   - Статичний шар (`land`, `states`, `prov_bodies`, `lakes`, `rivers`, `borders`, `provBorders`) кешувати в offscreen-canvas при незмінному режимі/зумі/DATA, перемальовуючи лише оверлеї під час pan/hover.
-4. **Перевірка**: прогнати `python -m unittest tests.test_feria_sim.TestFeriaSim.test_ui_templates_escape_dynamic_values tests.test_feria_sim.TestFeriaSim.test_web_http_endpoints -v`.
+1. **XSS Safety**: pass any world strings (`uk`, `name`, `lore`, `governor`, `specialty`, event/good names) through `escHtml(...)` before inserting into template HTML (and avoid raw strings in `onclick="..."`).
+2. **`/api/map_geo` Contract**: preserve the keys `has_svg`, `land`, `states`, `borders`, `prov_borders`, `prov_bodies`, `rivers`, `lakes`.
+3. **Canvas Performance**:
+   - Do not rebuild `Path2D` objects in `drawMap()` — compile them once in `loadGeo()`.
+   - Cache the static layer (`land`, `states`, `prov_bodies`, `lakes`, `rivers`, `borders`, `provBorders`) in an offscreen canvas when mode/zoom/DATA are unchanged, redrawing only overlays during pan/hover.
+4. **Verification**: run `python -m unittest tests.test_feria_sim.TestFeriaSim.test_ui_templates_escape_dynamic_values tests.test_feria_sim.TestFeriaSim.test_web_http_endpoints -v`.

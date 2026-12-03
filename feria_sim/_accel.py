@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Опціональний шар прискорення й валідації (orjson, numpy, lxml, shapely, pydantic).
+"""Optional acceleration and validation layer (orjson, numpy, lxml, shapely, pydantic).
 
-Усі функції мають 100% еквівалентний stdlib-фолбек, тому проєкт працює
-як із додатковими бібліотеками (`pip install .[all]`), так і на голому Python 3.12+.
+All functions have a 100% equivalent stdlib fallback, so the project works
+both with optional dependencies (``pip install .[all]``) and on bare Python 3.12+.
 """
 import json
 import math
@@ -47,7 +47,7 @@ except ImportError:
 
 
 def capabilities():
-    """Статус підключених опціональних бібліотек."""
+    """Status of installed optional libraries."""
     return dict(
         orjson=HAS_ORJSON,
         numpy=HAS_NUMPY,
@@ -58,7 +58,7 @@ def capabilities():
 
 
 def assert_finite(obj):
-    """Швидка ітеративна перевірка, що у структурі немає NaN або +/-Inf (еквівалент allow_nan=False)."""
+    """Fast iterative check that a structure contains no NaN or +/-Inf (equivalent to allow_nan=False)."""
     _float = float
     _dict = dict
     _list = list
@@ -78,7 +78,7 @@ def assert_finite(obj):
 
 
 def json_loads(raw, use_orjson=True):
-    """Десеріалізація JSON із байтів або рядка через orjson (за наявності) чи stdlib json."""
+    """Deserialize JSON from bytes or string via orjson (if available) or stdlib json."""
     if use_orjson and HAS_ORJSON:
         return _orjson.loads(raw)
     if isinstance(raw, (bytes, bytearray)):
@@ -87,7 +87,7 @@ def json_loads(raw, use_orjson=True):
 
 
 def json_dumps_bytes(obj, *, allow_nan=False, compact=True, non_str_keys=True, use_orjson=True):
-    """Швидка серіалізація JSON у байти зі збереженням суворої заборони NaN/Inf."""
+    """Fast JSON serialization to bytes while strictly forbidding NaN/Inf."""
     if use_orjson and HAS_ORJSON:
         if not allow_nan:
             assert_finite(obj)
@@ -103,7 +103,7 @@ def json_dumps_bytes(obj, *, allow_nan=False, compact=True, non_str_keys=True, u
 
 
 def np_weighted_ratio_mean(ratios, weights, use_numpy=True):
-    """Зважене середнє цінового індексу; при великих масивах прискорюється через numpy."""
+    """Weighted mean of a price index; accelerated via numpy for large arrays."""
     n = len(ratios)
     if n == 0:
         return 1.0
@@ -123,7 +123,7 @@ def np_weighted_ratio_mean(ratios, weights, use_numpy=True):
 
 
 def pydantic_coerce_scalar(key, value, *, is_bool=False, bounds=None):
-    """Опціональна типізована валідація конфігураційних полів через Pydantic v2."""
+    """Optional typed validation of configuration fields via Pydantic v2."""
     if not HAS_PYDANTIC:
         return None
     if is_bool:

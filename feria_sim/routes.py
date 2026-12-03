@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Спільний граф ринкових шляхів і генератор магістралей для караванів.
+"""Shared market route graph and highway generator for caravans.
 
-Джерело графа — ``world["edges"]``, імPORTований з Azgaar ``trade``
-(див. importer.py). Той самий граф використовує й D&D-калькулятор, тож
-караван і маршрут Майстра гри йдуть одними й тими самими дорогами.
+The graph source is ``world["edges"]``, imported from Azgaar ``trade``
+(see importer.py). The same graph is used by the D&D calculator, so
+caravans and the Game Master's routes follow the exact same roads.
 """
 import collections
 import heapq
@@ -42,7 +42,7 @@ def _road_build_cost(e, target_kind=None):
 
 
 def simplify_polyline(pts, max_pts=18):
-    """Стискає полілінію маршруту до max_pts опорних точок зі збереженням кінців."""
+    """Compresses a route polyline to max_pts control points while preserving endpoints."""
     clean = []
     for p in pts or ():
         if isinstance(p, (list, tuple)) and len(p) >= 2:
@@ -74,7 +74,7 @@ def _edge_midpoint(pts):
 
 
 def _trace_route_paths(pairs_by_src, mk_xy, routes_raw, land_only):
-    """Будує граф доріг/стежок/морських шляхів із FMG pack.routes і знаходить шляхи."""
+    """Builds a graph of roads/trails/sea routes from FMG pack.routes and finds paths."""
     if not routes_raw or not pairs_by_src:
         return {}
     adj = collections.defaultdict(list)
@@ -166,7 +166,7 @@ def _trace_route_paths(pairs_by_src, mk_xy, routes_raw, land_only):
 
 
 def build_geographic_edges(markets, mk_center, pair_units, routes_raw=None, dist_scale=3.0):
-    """Будує планарну географічну мережу ринків (дороги, стежки, морські та перспективні)."""
+    """Builds a planar geographic market network (roads, trails, sea, and prospective)."""
     mids = sorted(markets)
     if len(mids) <= 1:
         return []
@@ -182,7 +182,7 @@ def build_geographic_edges(markets, mk_center, pair_units, routes_raw=None, dist
             max(1.0, float(cb.get("pop", 0.0)) + float(cb.get("rural", 0.0))),
         )
 
-    # 1) Сухопутні сусіди за графом Габріеля в межах одного континенту/острова
+    # 1) Overland neighbors by Gabriel graph within the same continent/island
     land_pairs = set()
     for i, a in enumerate(mids):
         ax, ay, af, _, _ = mk_xy[a]
@@ -202,7 +202,7 @@ def build_geographic_edges(markets, mk_center, pair_units, routes_raw=None, dist
             if not blocked:
                 land_pairs.add((a, b))
 
-    # 2) Морські маршрути: 2 найближчі порти + 1 головний морський партнер із trade_raw
+    # 2) Sea routes: 2 nearest ports + 1 main maritime partner from trade_raw
     port_mids = [m for m in mids if mk_xy[m][3]]
     sea_pairs = set()
     for a in port_mids:
@@ -229,7 +229,7 @@ def build_geographic_edges(markets, mk_center, pair_units, routes_raw=None, dist
 
     all_pairs = land_pairs | sea_pairs
 
-    # 3) Зв'язність усього графа (MST-містки для ізольованих островів/анклавів)
+    # 3) Connectivity of the whole graph (MST bridges for isolated islands/enclaves)
     adj = collections.defaultdict(set)
     for a, b in all_pairs:
         adj[a].add(b)
@@ -261,7 +261,7 @@ def build_geographic_edges(markets, mk_center, pair_units, routes_raw=None, dist
                 for m2 in c_comp:
                     x2, y2, f2, p2, _ = mk_xy[m2]
                     d = math.hypot(x1 - x2, y1 - y2)
-                    # віддаємо перевагу морю через порти або найближчому сухопутному переходу
+                    # prefer sea via ports or the nearest overland crossing
                     score = d * (0.85 if (f1 != f2 and p1 and p2) else 1.0)
                     if best is None or score < best[0]:
                         best = (score, m1, m2)
@@ -276,7 +276,7 @@ def build_geographic_edges(markets, mk_center, pair_units, routes_raw=None, dist
         adj[m2].add(m1)
         cs = _comps()
 
-    # 4) Трасування реальних доріг/стежок/морських ліній з pack.routes
+    # 4) Tracing actual roads/trails/sea lines from pack.routes
     land_by_src = collections.defaultdict(list)
     for a, b in sorted(land_pairs):
         land_by_src[a].append(b)
@@ -385,7 +385,7 @@ def _load_routes_for_world(sim):
 
 
 def upgrade_legacy_edges(sim):
-    """Перетворює застарілі хордові зв'язки сейву на географічну мережу доріг."""
+    """Converts legacy chordal save links into a geographic road network."""
     if len(sim.markets) <= 1:
         return False
     edges = sim.edges
@@ -438,7 +438,7 @@ def upgrade_legacy_edges(sim):
 
 
 def recommend_roads(sim, limit=10):
-    """Ранжує перспективні сухопутні дороги (бездоріжжя, стежки, тракти → магістралі)."""
+    """Ranks prospective overland roads (off-road, trails, roads -> highways)."""
     m_pops = {}
     for mid, m in sim.markets.items():
         m_pops[mid] = sum(
@@ -488,9 +488,9 @@ def recommend_roads(sim, limit=10):
             pts = [[round(ca["x"], 1), round(ca["y"], 1)], [round(cb["x"], 1), round(cb["y"], 1)]]
         mx, my = _edge_midpoint(pts)
         action_map = {
-            "prospective": "Прокласти торговий тракт",
-            "trail": "Розбудувати стежку до тракту",
-            "road": "Прокласти імперську магістраль",
+            "prospective": "Lay trade road",
+            "trail": "Upgrade trail to road",
+            "road": "Build imperial highway",
         }
         recs.append(dict(
             edge_index=ei,
@@ -501,7 +501,7 @@ def recommend_roads(sim, limit=10):
             kind=kind,
             target_kind=target_kind,
             condition=round(_num(e.get("condition"), 100.0), 1),
-            action_uk=action_map.get(kind, "Модернізувати дорогу"),
+            action_uk=action_map.get(kind, "Upgrade road"),
             dist=round(dist, 1),
             flow=round(flow, 1),
             potential=potential,
@@ -516,18 +516,18 @@ def recommend_roads(sim, limit=10):
 
 
 def build_road(sim, edge_index, target_kind=None, actor_uk=None, payer_guild=None):
-    """Будує або модернізує сухопутний шлях (prospective → trail → road → highway) або ремонтує його."""
+    """Builds or upgrades an overland route (prospective -> trail -> road -> highway) or repairs it."""
     idx = int(edge_index)
     if idx < 0 or idx >= len(sim.edges):
-        raise ValueError("Маршрут не знайдено")
+        raise ValueError("Route not found")
     e = sim.edges[idx]
     if e.get("sea"):
-        raise ValueError("Неможливо прокласти суходільну дорогу по морському маршруту")
+        raise ValueError("Cannot lay an overland road along a sea route")
     cur_kind = e.get("kind") or "trail"
     cond = _num(e.get("condition"), 100.0)
     nxt = _next_road_kind(cur_kind, target_kind)
     if cur_kind == "highway" and (target_kind in (None, "highway")) and cond >= 98.0:
-        raise ValueError("На цьому маршруті вже діє імперська магістраль у доброму стані")
+        raise ValueError("An imperial highway in good condition already operates on this route")
     if cur_kind == nxt and cond < 98.0:
         cost_zm = round(max(40.0, _road_build_cost(e, target_kind=cur_kind) * 0.25 * (100.0 - cond) / 100.0), 1)
     else:
@@ -554,35 +554,35 @@ def build_road(sim, edge_index, target_kind=None, actor_uk=None, payer_guild=Non
 
     ma_uk = sim.markets.get(a, {}).get("uk", str(a))
     mb_uk = sim.markets.get(b, {}).get("uk", str(b))
-    kind_uk = {"trail": "караванну стежку", "road": "торговий тракт", "highway": "імперську магістраль"}.get(nxt, "дорогу")
+    kind_uk = {"trail": "caravan trail", "road": "trade road", "highway": "imperial highway"}.get(nxt, "road")
     prefix = f"{actor_uk}: " if actor_uk else ""
     if repaired_only:
-        msg = f"{prefix}Відновлено дорогу {ma_uk} — {mb_uk} (бюджет {LD.fmt_coins(cost_zm)})."
+        msg = f"{prefix}Repaired road {ma_uk} — {mb_uk} (budget {LD.fmt_coins(cost_zm)})."
     else:
-        msg = f"{prefix}Збудовано {kind_uk} {ma_uk} — {mb_uk} (бюджет {LD.fmt_coins(cost_zm)})."
+        msg = f"{prefix}Built {kind_uk} {ma_uk} — {mb_uk} (budget {LD.fmt_coins(cost_zm)})."
     sim.log("infra", msg, states=[s for s in {sa, sb} if s in sim.states], sev=2)
     ensure_highways(sim, rebuild=True)
     return e, cost_zm
 
 
 def build_structure(sim, burg_id, building_id, pay_from_treasury=True, payer_guild=None, actor_uk=None):
-    """Будує міську споруду з LD.BUILDINGS_CATALOG у вибраному місті."""
+    """Builds a city structure from LD.BUILDINGS_CATALOG in the selected city."""
     bid = int(burg_id)
     if bid not in sim.burgs:
-        raise ValueError("Місто не знайдено")
+        raise ValueError("City not found")
     bkey = str(building_id)
     spec = LD.BUILDINGS_CATALOG.get(bkey)
     if not spec:
-        raise ValueError("Невідомий тип споруди")
+        raise ValueError("Unknown building type")
     b = sim.burgs[bid]
     if spec.get("port_only") and not b.get("port"):
-        raise ValueError("Портову верф можна звести лише в портовому місті")
+        raise ValueError("A port shipyard can only be built in a port city")
     blds = b.setdefault("buildings", [])
     if not isinstance(blds, list):
         blds = []
         b["buildings"] = blds
     if bkey in blds:
-        raise ValueError(f"У місті {b['uk']} вже є споруда «{spec['name']}»")
+        raise ValueError(f"City {b['uk']} already has building \"{spec['name']}\"")
 
     cost = float(spec.get("cost", 250.0))
     sid = b.get("state")
@@ -595,7 +595,7 @@ def build_structure(sim, burg_id, building_id, pay_from_treasury=True, payer_gui
     if bkey == "citadel_fort":
         b["citadel"] = True
     prefix = f"{actor_uk}: " if actor_uk else ""
-    sim.log("infra", f"{prefix}У місті {b['uk']} ({sim.sname(sid)}) споруджено «{spec['name']}» ({LD.fmt_coins(cost)}).",
+    sim.log("infra", f"{prefix}Built \"{spec['name']}\" in {b['uk']} ({sim.sname(sid)}) ({LD.fmt_coins(cost)}).",
             state=sid, states=[sid] if sid in sim.states else [], burg=bid, sev=2)
     return spec, cost
 
@@ -611,7 +611,7 @@ def _burg_has_siege_or_occ(sim, bid):
 
 
 def step_infrastructure(sim, rng, invest=True):
-    """Щомісячний знос/ремонт доріг та квартальні автономні інвестиції держав і гільдій."""
+    """Monthly road wear/repair and quarterly autonomous investments by states and guilds."""
     for e in sim.edges:
         if not isinstance(e, dict) or e.get("sea"):
             continue
@@ -646,7 +646,7 @@ def step_infrastructure(sim, rng, invest=True):
                 if cands:
                     bid = max(cands, key=lambda x: (_num(sim.burgs[x].get("pop"), 0.0) + (5000.0 if sim.burgs[x].get("port") else 0.0)))
                     sim.burgs[bid].setdefault("buildings", []).append("black_market")
-                    sim.log("unrest", f"У місті {sim.bname(bid)} ({st['uk']}) сформувався підпільний Чорний ринок.",
+                    sim.log("unrest", f"An underground Black Market formed in {sim.bname(bid)} ({st['uk']}).",
                             state=sid, burg=bid, sev=1)
 
     month = int((sim.w.get("date") or {}).get("month", 1))
@@ -728,7 +728,7 @@ def _clamp(x, a, b):
 
 
 def market_graph(sim):
-    """Суміжність ринків: mid -> [(сусід, ei, вага, dist, sea), ...]."""
+    """Market adjacency: mid -> [(neighbor, ei, weight, dist, sea), ...]."""
     adj = {mid: [] for mid in sim.markets}
     for ei, e in enumerate(sim.edges):
         a, b = e.get("a"), e.get("b")
@@ -751,7 +751,7 @@ def market_graph(sim):
 
 
 def shortest_path(sim, a, b, adj=None):
-    """Найдешевший ланцюг ребер між ринками; список ei або None."""
+    """Cheapest chain of edges between markets; list of ei or None."""
     if a == b:
         return []
     if a not in sim.markets or b not in sim.markets:
@@ -796,7 +796,7 @@ def _market_weight(sim, mid):
 
 
 def generate_highways(sim, hub_count=5, max_routes=24):
-    """Будує реєстр іменних магістралей між столицями й найбільшими ринками."""
+    """Builds a registry of named highways between capitals and major markets."""
     if not sim.markets or not sim.edges:
         return []
     capitals = set()
@@ -839,10 +839,10 @@ def generate_highways(sim, hub_count=5, max_routes=24):
             drafts.append(dict(
                 markets=markets, edges=list(legs),
                 dist=round(dist, 1), cap=round(cap, 2), sea=bool(sea),
-                name=f"Шлях {ua} → {ub}",
+                name=f"Route {ua} -> {ub}",
             ))
 
-    # Спочатку міцні й не надто довгі магістралі.
+    # Strong and not-too-long highways first.
     drafts.sort(key=lambda r: -(r["cap"] * 100.0 / (r["dist"] / 100.0 + 1.0)))
     out = []
     for idx, r in enumerate(drafts[:max(1, int(_num(max_routes, 24)))], 1):
@@ -852,7 +852,7 @@ def generate_highways(sim, hub_count=5, max_routes=24):
 
 
 def _valid_route(r, sim):
-    """Відсіює маршрути з неіснуючими ринками/ребрами або NaN у полях."""
+    """Filters out routes with non-existent markets/edges or NaN in fields."""
     if not isinstance(r, dict):
         return False
     try:
@@ -891,7 +891,7 @@ def _valid_route(r, sim):
 
 
 def ensure_highways(sim, rebuild=False):
-    """Гарантує наявність реєстру маршрутів у світі; повертає dict за id."""
+    """Ensures the route registry exists in the world; returns dict by id."""
     w = sim.w
     routes = w.get("trade_routes")
     clean = [r for r in routes if _valid_route(r, sim)] if isinstance(routes, list) else []
